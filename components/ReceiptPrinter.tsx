@@ -75,9 +75,7 @@ type ReceiptPrinterContextValue = {
   animate: boolean;
   feedMotion: ReceiptFeedMotion;
   feedSpeed: number;
-  isFeeding: boolean;
   onFeedEnd: () => void;
-  onFeedStart: () => void;
   shouldMove: boolean;
   sound: boolean;
   stage: ReceiptPrinterStage;
@@ -390,7 +388,6 @@ function ReceiptPrinterRoot({
   ...props
 }: ReceiptPrinterRootProps) {
   const shouldReduceMotion = useReducedMotion();
-  const [isFeeding, setIsFeeding] = useState(false);
 
   useEffect(() => {
     // Turning sound on is usually a click, which lets the browser start audio.
@@ -403,12 +400,7 @@ function ReceiptPrinterRoot({
     animate,
     feedMotion,
     feedSpeed,
-    isFeeding,
-    onFeedEnd: () => {
-      setIsFeeding(false);
-      onPrinted?.();
-    },
-    onFeedStart: () => setIsFeeding(true),
+    onFeedEnd: () => onPrinted?.(),
     shouldMove: animate && !shouldReduceMotion,
     sound,
     stage,
@@ -422,7 +414,6 @@ function ReceiptPrinterRoot({
           "relative isolate flex w-full max-w-sm flex-col items-center",
           className,
         )}
-        data-feeding={isFeeding ? "" : undefined}
         data-stage={stage}
         {...props}
       >
@@ -437,37 +428,8 @@ function ReceiptPrinterMachine({
   className,
   ...props
 }: ReceiptPrinterMachineProps) {
-  const { isFeeding, shouldMove } = useReceiptPrinter("ReceiptPrinter.Machine");
-  const machineRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const machine = machineRef.current;
-
-    if (!isFeeding || !shouldMove || !machine) {
-      return;
-    }
-
-    // The motor makes the whole printer hum while the paper moves.
-    const hum = machine.animate(
-      [
-        { transform: "translateY(0px)" },
-        { transform: "translateY(-0.6px)" },
-        { transform: "translateY(0.4px)" },
-        { transform: "translateY(-0.3px)" },
-        { transform: "translateY(0px)" },
-      ],
-      { duration: 110, easing: "linear", iterations: Number.POSITIVE_INFINITY },
-    );
-
-    return () => hum.cancel();
-  }, [isFeeding, shouldMove]);
-
   return (
-    <div
-      className={cn(machineClassName, className)}
-      ref={machineRef}
-      {...props}
-    >
+    <div className={cn(machineClassName, className)} {...props}>
       {children}
       <div
         aria-hidden="true"
@@ -677,7 +639,6 @@ function ReceiptPrinterOutput({
     feedMotion,
     feedSpeed,
     onFeedEnd,
-    onFeedStart,
     shouldMove,
     sound,
     stage,
@@ -723,7 +684,6 @@ function ReceiptPrinterOutput({
     }
 
     stopFeed();
-    onFeedStart();
 
     const id = feedId.current;
     const finish = () => {
