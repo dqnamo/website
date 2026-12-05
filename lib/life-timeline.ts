@@ -111,7 +111,7 @@ type RawEntry = readonly [title: string, description: string, href?: string];
 
 /** Things I built or started, including client builds that weren't a role. */
 const projects = new Set([
-  "Sheepdog",
+  "Hyperaide",
   "Tiny Dublin",
   "designengineer.world",
   "Saintdex",
@@ -169,7 +169,7 @@ const writings = new Set<string>([]);
 
 /** When things happened, for years where entries are sorted by date. */
 const dates: Record<string, string> = {
-  Sheepdog: "2026-11-15",
+  Hyperaide: "2026-11-15",
   "Tiny Dublin": "2026-11-12",
   "designengineer.world": "2026-11-03",
   Saintdex: "2026-11-01",
@@ -188,33 +188,27 @@ const dates: Record<string, string> = {
 
 /** Pictures for entries that are better seen than read about. */
 const galleries: Record<string, TimelineGallery> = {
-  // Rows, so the logo can sit small beside the hero and the app gets room.
-  Sheepdog: [
+  // Rows, so the logo can sit small beside the hero and the workspace gets room.
+  Hyperaide: [
     [
       {
-        src: "/timeline/sheepdog/logo.svg",
-        alt: "The Sheepdog logo",
+        src: "/timeline/hyperaide/logo.svg",
+        alt: "The Hyperaide logo",
         width: 400,
         height: 400,
       },
       {
-        src: "/timeline/sheepdog/hero.webp",
-        alt: "Sheepdog's home page: tend, manage and drive your cloud coding agents. A border collie watches a flock of sheep.",
+        src: "/timeline/hyperaide/hero.webp",
+        alt: "Hyperaide's home page: cloud workspace for your engineering team, optimised for engineer happiness and flow state. The app's Inbox sits tilted beneath.",
         width: 1200,
         height: 575,
       },
     ],
     [
       screenshot(
-        "/timeline/sheepdog/ui.webp",
-        "Sheepdog's app: a task list, an agent adding a Deploy to Cloudflare button, and the site open in Previews",
+        "/timeline/hyperaide/workspace.webp",
+        "Configure your perfect workspace: MCP connectors switched on, repos cloned, your team's skills and your own Claude and ChatGPT subscriptions",
       ),
-      {
-        src: "/timeline/sheepdog/collie-goggles-white.webp",
-        alt: "Sheepdog's border collie in rainbow ski goggles, dissolving into pixel blocks",
-        width: 600,
-        height: 803,
-      },
     ],
   ],
   // The logo and the jobs list stack square in a third; the globe gets the other two.
@@ -362,7 +356,7 @@ const linkLabels: Record<string, string> = {
 
 /** Logos for the button under an entry's pictures. */
 const linkIcons: Record<string, TimelineLinkIcon> = {
-  Sheepdog: { src: "/timeline/sheepdog/mark.svg", invertInDark: true },
+  Hyperaide: { src: "/timeline/hyperaide/mark.svg", invertInDark: true },
   Saintdex: { src: "/timeline/saintdex/mark.svg" },
 };
 
@@ -452,12 +446,14 @@ function timelineEvents(
 ): TimelineEntry[] {
   return entries.map((entry) => {
     if (!("length" in entry)) {
+      // An id keeps an entry clear of another with the same title.
+      const key = entry.id ?? entry.title;
       return {
         ...entry,
-        date: entry.date ?? dates[entry.title],
-        gallery: entry.gallery ?? galleries[entry.title],
-        linkLabel: entry.linkLabel ?? linkLabels[entry.title],
-        linkIcon: entry.linkIcon ?? linkIcons[entry.title],
+        date: entry.date ?? dates[key],
+        gallery: entry.gallery ?? galleries[key],
+        linkLabel: entry.linkLabel ?? linkLabels[key],
+        linkIcon: entry.linkIcon ?? linkIcons[key],
       };
     }
     const [title, description, href] = entry;
@@ -804,9 +800,9 @@ const lifeline: {
       id: "interface",
       events: timelineEvents([
         [
-          "Sheepdog",
-          "My personal, cloud only development workspace. Configure your workspace any way you like and each task gets the perfect environment. Now on Mac, Linux and iOS (TestFlight beta).",
-          "https://sheepdog.build",
+          "Hyperaide",
+          "Cloud workspace for your engineering team, formerly Sheepdog. Configure your workspace any way you like and each task gets the perfect environment. Now on Mac, Linux and iOS (TestFlight beta).",
+          "https://hyperaide.com",
         ],
         [
           "Tiny Dublin",
@@ -916,17 +912,21 @@ const lifeline: {
     2024: {
       id: "Hyperaide",
       events: timelineEvents([
-        job({
-          company: "Hyperaide",
-          logo: "/logos/hyperaide.svg",
-          logoIsMark: true,
-          role: "Founder",
-          start: "Jan 2024",
-          description:
-            "A personal assistant that manages your tasks, notes and bookmarks. Building this part time since start of year. Made it basically for myself first and foremost.",
-          href: "https://hyperaide.com",
-          alsoProject: true,
-        }),
+        {
+          // The first Hyperaide; the 2026 one gets the title's pictures.
+          id: "hyperaide-assistant",
+          ...job({
+            company: "Hyperaide",
+            logo: "/logos/hyperaide.svg",
+            logoIsMark: true,
+            role: "Founder",
+            start: "Jan 2024",
+            description:
+              "A personal assistant that manages your tasks, notes and bookmarks. Building this part time since start of year. Made it basically for myself first and foremost.",
+            href: "https://hyperaide.com",
+            alsoProject: true,
+          }),
+        },
         [
           "Voice medical simulations",
           "A way to practice for practical exams for medical students. Built it for a med school friend who said it could be useful. Using ElevenLabs and GPT-4o.",
