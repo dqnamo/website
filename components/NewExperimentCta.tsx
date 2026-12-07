@@ -533,8 +533,7 @@ function ContactlessPaymentPreview({
             />
           ))}
         </div>
-        <div className="relative grid h-14 place-items-center overflow-hidden rounded-[9px] bg-[#1a1a1a] shadow-[inset_0_1px_2px_rgb(0_0_0/0.8)]">
-          <span className="absolute inset-1 rounded-[8px] bg-[#2fd36b] opacity-0 blur-md transition-opacity duration-300 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-60 [@media(hover:hover)_and_(pointer:fine)]:group-hover:delay-[560ms]" />
+        <div className="relative grid h-14 place-items-center rounded-[9px] bg-[#1a1a1a] shadow-[inset_0_1px_2px_rgb(0_0_0/0.8)]">
           <ContactlessSymbol
             className="relative h-5 w-4 text-[#3a3a3a]"
             strokeWidth={2}
@@ -544,7 +543,7 @@ function ContactlessPaymentPreview({
 
       <div
         className={cn(
-          "absolute inset-x-0 top-24 mx-auto w-[76px] drop-shadow-[0_6px_8px_rgb(0_0_0/0.25)] transition-transform duration-300 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-[66px] motion-reduce:[@media(hover:hover)_and_(pointer:fine)]:group-hover:translate-y-0",
+          "absolute inset-x-0 top-24 mx-auto w-[76px] drop-shadow-[0_6px_8px_rgb(0_0_0/0.25)] transition-transform duration-300 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-[66px] [@media(hover:hover)_and_(pointer:fine)]:group-hover:-rotate-6 motion-reduce:[@media(hover:hover)_and_(pointer:fine)]:group-hover:translate-y-0 motion-reduce:[@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-0",
           featured && "top-[7.5rem]",
         )}
       >

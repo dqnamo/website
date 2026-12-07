@@ -62,11 +62,13 @@ type Phase = "idle" | "presenting" | "reading" | "approved" | "returning";
 type CardHandle = {
   element: HTMLElement;
   lift: MotionValue<number>;
+  tilt: MotionValue<number>;
   x: MotionValue<number>;
   y: MotionValue<number>;
 };
 
 const easeOut = [0.23, 1, 0.32, 1] as const;
+const easeInOut = [0.77, 0, 0.175, 1] as const;
 
 const networkNames: Record<CardNetwork, string> = {
   amex: "Amex",
@@ -78,6 +80,19 @@ const networkNames: Record<CardNetwork, string> = {
 const DECK_STEP_Y = 11;
 const DECK_STEP_SCALE = 0.06;
 const DECK_VISIBLE = 3;
+
+/** The front card leans out of the wallet a little under the pointer. */
+const HOVER_POSE = { lift: 0.35, tilt: -4, y: -14 };
+const REST_POSE = { lift: 0, tilt: 0, y: 0 };
+
+/**
+ * On the way to the reader the card swings out and over, like it's in a
+ * hand, then is set down at an angle rather than square.
+ */
+const FLIGHT_SECONDS = 0.6;
+const SWING_X = -22;
+const SWING_TILT = -14;
+const LANDING_TILT = -7;
 
 /** Milliseconds between the reader's four status lights coming on. */
 const LIGHT_STEP = 150;
@@ -347,7 +362,7 @@ export function PaymentCardFace({
 /* Reader                                                                      */
 /* -------------------------------------------------------------------------- */
 
-function StatusLights({ lit, approved }: { lit: number; approved: boolean }) {
+function StatusLights({ lit }: { lit: number }) {
   return (
     <div aria-hidden="true" className="flex items-center justify-center gap-3">
       {[0, 1, 2, 3].map((index) => {
@@ -360,12 +375,11 @@ function StatusLights({ lit, approved }: { lit: number; approved: boolean }) {
           >
             <span
               className={cn(
-                "absolute inset-0 rounded-full bg-[#5dff8f] shadow-[0_0_6px_1px_rgb(93_255_143/0.75),0_0_14px_2px_rgb(93_255_143/0.35)]",
+                "absolute inset-0 rounded-full bg-[#5dff8f] shadow-[inset_0_-1px_1px_rgb(0_0_0/0.25)]",
                 // Lights snap on, and cool off slowly.
                 on
                   ? "opacity-100 transition-opacity duration-75"
                   : "opacity-0 transition-opacity duration-500",
-                approved && "bg-[#7dffa6]",
               )}
             />
           </span>
@@ -379,7 +393,7 @@ function ApprovedTick({ move }: { move: boolean }) {
   return (
     <motion.span
       animate={{ opacity: 1, transform: "scale(1)" }}
-      className="grid size-9 shrink-0 place-items-center rounded-full bg-[#2fd36b] text-[#04210f] shadow-[0_0_18px_rgb(47_211_107/0.45)]"
+      className="grid size-9 shrink-0 place-items-center rounded-full bg-[#2fd36b] text-[#04210f]"
       initial={{ opacity: 0, transform: move ? "scale(0.85)" : "scale(1)" }}
       transition={{ duration: 0.22, ease: easeOut }}
     >
@@ -531,26 +545,79 @@ function DeckCard({
   const reduceMotion = useReducedMotion();
   const outerRef = useRef<HTMLDivElement>(null);
   const draggedRef = useRef(false);
+  const draggingRef = useRef(false);
+  const hoveringRef = useRef(false);
+  /** Set from the moment this card is sent to the reader until it's back. */
+  const busyRef = useRef(false);
   const axisRef = useRef<"x" | "y" | null>(null);
 
   const x = useMotionValue(0);
   const y = useMotionValue(0);
   /** -1 pressed onto the reader, 0 resting, 1 picked up. */
   const lift = useMotionValue(0);
-  const rotate = useTransform(x, [-240, 0, 240], [-9, 0, 9]);
+  /** The card's own lean, on top of the sway from swiping it sideways. */
+  const tilt = useMotionValue(0);
+  const rotate = useTransform(
+    () => tilt.get() + (Math.max(-240, Math.min(240, x.get())) / 240) * 9,
+  );
   const scale = useTransform(lift, [-1, 0, 1], [0.965, 1, 1.045]);
   const liftShadow = useTransform(lift, [-1, 0, 1], [0, 0.2, 1]);
 
   const handle = (): CardHandle | null =>
-    outerRef.current ? { element: outerRef.current, lift, x, y } : null;
+    outerRef.current ? { element: outerRef.current, lift, tilt, x, y } : null;
 
-  function settle(velocity = { x: 0, y: 0 }) {
-    const spring = reduceMotion
-      ? { duration: 0 }
-      : { type: "spring" as const, duration: 0.45, bounce: 0.2 };
-    animate(x, 0, { ...spring, velocity: velocity.x });
-    animate(y, 0, { ...spring, velocity: velocity.y });
-    animate(lift, 0, { duration: 0.2, ease: easeOut });
+  const pose = useCallback(
+    (hovered: boolean, velocity = { x: 0, y: 0 }) => {
+      const target = hovered && !reduceMotion ? HOVER_POSE : REST_POSE;
+      const spring = reduceMotion
+        ? { duration: 0 }
+        : { type: "spring" as const, duration: 0.45, bounce: 0.2 };
+
+      animate(x, 0, { ...spring, velocity: velocity.x });
+      animate(y, target.y, { ...spring, velocity: velocity.y });
+      animate(tilt, target.tilt, spring);
+      animate(lift, target.lift, {
+        duration: reduceMotion ? 0 : 0.2,
+        ease: easeOut,
+      });
+    },
+    [lift, reduceMotion, tilt, x, y],
+  );
+
+  // A card sent to the back of the wallet leaves its hover lean behind.
+  useEffect(() => {
+    if (!isFront) {
+      pose(false);
+    }
+  }, [isFront, pose]);
+
+  // Once a payment is over, pick the hover lean back up if the pointer is still here.
+  useEffect(() => {
+    if (!interactive || !busyRef.current) {
+      return;
+    }
+
+    busyRef.current = false;
+
+    if (hoveringRef.current && isFront) {
+      pose(true);
+    }
+  }, [interactive, isFront, pose]);
+
+  function sendToReader(velocity: { x: number; y: number }) {
+    const current = handle();
+
+    if (!current) {
+      return false;
+    }
+
+    busyRef.current = true;
+    onPay(current, velocity);
+    return true;
+  }
+
+  function canLean() {
+    return isFront && interactive && !busyRef.current && !draggingRef.current;
   }
 
   function handleDragEnd(_: unknown, info: PanInfo) {
@@ -560,14 +627,15 @@ function DeckCard({
     // The click that ends a drag has already been ignored by now, so a
     // later Enter or Space still pays.
     draggedRef.current = false;
+    draggingRef.current = false;
 
-    if (interactive && axis === "y" && (y.get() < -56 || velocity.y < -500)) {
-      const current = handle();
-
-      if (current) {
-        onPay(current, velocity);
-        return;
-      }
+    if (
+      interactive &&
+      axis === "y" &&
+      (y.get() < -56 || velocity.y < -500) &&
+      sendToReader(velocity)
+    ) {
+      return;
     }
 
     if (axis === "x") {
@@ -575,12 +643,18 @@ function DeckCard({
 
       if (offset < -72 || velocity.x < -500) {
         onSwipe(1);
-      } else if (offset > 72 || velocity.x > 500) {
+        pose(false, velocity);
+        return;
+      }
+
+      if (offset > 72 || velocity.x > 500) {
         onSwipe(-1);
+        pose(false, velocity);
+        return;
       }
     }
 
-    settle(velocity);
+    pose(hoveringRef.current, velocity);
   }
 
   const visible = depth < DECK_VISIBLE;
@@ -621,11 +695,7 @@ function DeckCard({
             return;
           }
 
-          const current = handle();
-
-          if (current) {
-            onPay(current, { x: 0, y: 0 });
-          }
+          sendToReader({ x: 0, y: 0 });
         }}
         onDirectionLock={(axis) => {
           axisRef.current = axis;
@@ -633,7 +703,22 @@ function DeckCard({
         onDragEnd={handleDragEnd}
         onDragStart={() => {
           draggedRef.current = true;
+          draggingRef.current = true;
           animate(lift, 1, { duration: 0.18, ease: easeOut });
+        }}
+        onHoverEnd={() => {
+          hoveringRef.current = false;
+
+          if (canLean()) {
+            pose(false);
+          }
+        }}
+        onHoverStart={() => {
+          hoveringRef.current = true;
+
+          if (canLean()) {
+            pose(true);
+          }
         }}
         onPointerDown={() => {
           draggedRef.current = false;
@@ -766,15 +851,33 @@ export function ContactlessPayment({
 
       go("presenting");
 
-      const fly = move
-        ? { type: "spring" as const, duration: 0.5, bounce: 0 }
-        : { duration: 0 };
+      if (move) {
+        const swing = {
+          duration: FLIGHT_SECONDS,
+          ease: [easeOut, easeInOut],
+          times: [0, 0.45, 1],
+        };
 
-      animate(handle.lift, 1, { duration: move ? 0.18 : 0, ease: easeOut });
-      animate(handle.x, dx, { ...fly, velocity: velocity.x });
-      animate(handle.y, dy, { ...fly, velocity: velocity.y });
+        animate(handle.lift, 1, { duration: 0.2, ease: easeOut });
+        animate(handle.y, dy, {
+          type: "spring",
+          duration: FLIGHT_SECONDS,
+          bounce: 0,
+          velocity: velocity.y,
+        });
+        animate(handle.x, [handle.x.get(), dx + SWING_X, dx], swing);
+        animate(
+          handle.tilt,
+          [handle.tilt.get(), SWING_TILT, LANDING_TILT],
+          swing,
+        );
+      } else {
+        handle.x.set(dx);
+        handle.y.set(dy);
+        handle.tilt.set(LANDING_TILT);
+      }
 
-      await wait(move ? 440 : 120);
+      await wait(move ? FLIGHT_SECONDS * 1000 - 80 : 120);
 
       // Touch down on the reader, then ease back to rest on it.
       if (move) {
@@ -822,6 +925,7 @@ export function ContactlessPayment({
       animate(handle.lift, 1, { duration: move ? 0.16 : 0, ease: easeOut });
       animate(handle.x, 0, back);
       animate(handle.y, 0, back);
+      animate(handle.tilt, 0, back);
 
       // Settle into the wallet as the spring lands, without waiting out its tail.
       await wait(move ? 380 : 0);
@@ -847,9 +951,6 @@ export function ContactlessPayment({
     }
   }
 
-  const reading = phase === "reading";
-  const approved = phase === "approved" || phase === "returning";
-
   return (
     <div
       className={cn(
@@ -861,7 +962,7 @@ export function ContactlessPayment({
       <div className="relative z-10 rounded-[30px] bg-[#141414] p-3.5 shadow-[0_30px_50px_-24px_rgb(0_0_0/0.55),0_12px_20px_-12px_rgb(0_0_0/0.35),inset_0_1px_0_rgb(255_255_255/0.08),inset_0_0_0_1px_rgb(255_255_255/0.04)] before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:bg-[url('/textures/plastic-noise.webp')] before:bg-[length:180px_180px] before:opacity-30 before:mix-blend-overlay before:content-['']">
         <div className="relative flex flex-col gap-3.5">
           <div className="pt-1">
-            <StatusLights approved={approved} lit={lit} />
+            <StatusLights lit={lit} />
           </div>
 
           <ReaderScreen
@@ -878,21 +979,6 @@ export function ContactlessPayment({
             className="relative grid h-[calc(var(--card-w)*0.6306+1.25rem)] w-[calc(var(--card-w)+1.25rem)] place-items-center rounded-[20px] bg-[radial-gradient(circle_at_50%_40%,#1d1d1d,#111)] shadow-[inset_0_1px_3px_rgb(0_0_0/0.8),inset_0_0_0_1px_rgb(255_255_255/0.03),0_1px_0_rgb(255_255_255/0.06)]"
             ref={targetRef}
           >
-            {/* Light from under the card: white while reading, green once paid. */}
-            <span
-              aria-hidden="true"
-              className={cn(
-                "absolute inset-3 rounded-[16px] bg-white/70 blur-xl transition-opacity",
-                reading ? "opacity-30 duration-200" : "opacity-0 duration-500",
-              )}
-            />
-            <span
-              aria-hidden="true"
-              className={cn(
-                "absolute inset-2 rounded-[16px] bg-[#2fd36b] blur-xl transition-opacity",
-                approved ? "opacity-70 duration-200" : "opacity-0 duration-700",
-              )}
-            />
             <ContactlessSymbol
               className="relative h-14 w-12 text-[#3a3a3a] drop-shadow-[0_1px_0_rgb(255_255_255/0.05)]"
               strokeWidth={1.8}
