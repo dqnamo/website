@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { getButtonClassName } from "@/components/public/Button";
 import { cn } from "@/helpers/classname-helper";
 
 /* -------------------------------------------------------------------------- */
@@ -630,7 +631,11 @@ function ReaderScreen({
               </span>
             </motion.div>
             <motion.button
-              className="mt-1 h-9 cursor-pointer rounded-full bg-white px-4 font-medium text-[#0a0a0a] text-[13px] outline-none transition-[background-color,scale] duration-150 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#080808] active:scale-[0.97]"
+              className={getButtonClassName({
+                className:
+                  "mt-1 px-3 outline-none focus-visible:ring-2 focus-visible:ring-white/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[#080808]",
+                variant: "primary",
+              })}
               onClick={onGetStarted}
               ref={getStartedRef}
               transition={{ duration: 0.3, ease: easeOut }}
