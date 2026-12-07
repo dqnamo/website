@@ -101,7 +101,7 @@ const REST_POSE = { lift: 0, tilt: 0, y: 0 };
 const FLIGHT_SECONDS = 0.7;
 const RETURN_SECONDS = 0.6;
 const LANDING_LIFT = 0.5;
-const LANDING_TILT = 7;
+const LANDING_TILT = 10;
 
 /** How far the front card tips towards the pointer, in degrees. */
 const POINTER_TILT = 7;
