@@ -45,8 +45,9 @@ const savedCards: PaymentCard[] = [
     label: "Gold",
     last4: "1005",
     network: "amex",
+    // Brushed metal: fine grain, a soft pool of light and a falling-off shade.
     surfaceClassName:
-      "bg-[linear-gradient(130deg,#f3e3b3_0%,#d4b26a_32%,#f6e8c0_52%,#c39b4c_78%,#a98238_100%)]",
+      "bg-[repeating-linear-gradient(0deg,rgb(255_255_255/0.035)_0_1px,transparent_1px_3px),repeating-linear-gradient(0deg,rgb(90_60_10/0.03)_0_1px,transparent_1px_7px),radial-gradient(85%_75%_at_22%_18%,rgb(255_244_212/0.8),transparent_70%),radial-gradient(110%_95%_at_95%_105%,rgb(140_100_35/0.5),transparent_65%),linear-gradient(160deg,#ead49b_0%,#d7b871_48%,#c4a057_100%)]",
   },
   {
     holder: "dqnamo",
