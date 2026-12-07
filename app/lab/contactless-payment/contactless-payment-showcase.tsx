@@ -63,19 +63,19 @@ const savedCards: PaymentCard[] = [
 
 /**
  * The app being subscribed to, shown on the reader once paid: a rounded
- * tile with a soft gloss, and the logo's mark in white.
+ * white tile with a soft gloss, and the logo's mark in black.
  */
 function AppIcon() {
   return (
-    <span className="relative grid size-14 place-items-center overflow-hidden rounded-[15px] bg-[linear-gradient(160deg,#7b8cff_0%,#4f46e5_55%,#3420b8_100%)] shadow-[0_10px_24px_-8px_rgb(79_70_229/0.55),0_2px_6px_rgb(0_0_0/0.45),inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(0_0_0/0.2)]">
+    <span className="relative grid size-14 place-items-center overflow-hidden rounded-[15px] bg-[linear-gradient(160deg,#ffffff_0%,#f1f1ef_55%,#dededb_100%)] shadow-[0_10px_24px_-10px_rgb(0_0_0/0.8),0_2px_6px_rgb(0_0_0/0.5),inset_0_1px_0_rgb(255_255_255/0.9),inset_0_-1px_0_rgb(0_0_0/0.1)]">
       <span
         aria-hidden="true"
-        className="absolute inset-0 bg-[radial-gradient(120%_70%_at_50%_0%,rgb(255_255_255/0.28),transparent_60%)]"
+        className="absolute inset-0 bg-[radial-gradient(120%_70%_at_50%_0%,rgb(255_255_255/0.6),transparent_60%)]"
       />
       {/* The mark from the logo, redrawn: two concave points meeting in the middle. */}
       <svg
         aria-hidden="true"
-        className="relative h-8 w-auto text-white drop-shadow-[0_1px_1px_rgb(0_0_0/0.25)]"
+        className="relative h-8 w-auto text-[#111110]"
         viewBox="260 160 520 620"
       >
         <path
