@@ -26,6 +26,11 @@ import {
   useState,
 } from "react";
 import { ScrambleTextShowcase } from "@/app/lab/scramble-text/scramble-text-showcase";
+import {
+  ContactlessSymbol,
+  type PaymentCard,
+  PaymentCardFace,
+} from "@/components/ContactlessPayment";
 import { DetentKnobFace } from "@/components/DetentKnob";
 import { ExperimentPreviewSlot } from "@/components/ExperimentPreviewSlot";
 import { experiments } from "@/components/experiment-catalog";
@@ -479,6 +484,75 @@ function CassettePreviewScrew({ className }: { className: string }) {
   );
 }
 
+const contactlessPreviewCard: PaymentCard = {
+  holder: "dqnamo",
+  id: "preview",
+  ink: "light",
+  label: "Debit",
+  last4: "4242",
+  network: "visa",
+  surfaceClassName:
+    "bg-[linear-gradient(135deg,#2a2a30_0%,#121215_55%,#050506_100%)]",
+};
+
+/** On hover the card goes up to the reader, then its lights come on in turn. */
+const contactlessPreviewLightDelays = [
+  "[@media(hover:hover)_and_(pointer:fine)]:group-hover:delay-[280ms]",
+  "[@media(hover:hover)_and_(pointer:fine)]:group-hover:delay-[360ms]",
+  "[@media(hover:hover)_and_(pointer:fine)]:group-hover:delay-[440ms]",
+  "[@media(hover:hover)_and_(pointer:fine)]:group-hover:delay-[520ms]",
+] as const;
+
+function ContactlessPaymentPreview({
+  featured = false,
+}: {
+  featured?: boolean;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        featured ? featuredPreviewSurfaceClassName : previewSurfaceClassName,
+        "relative bg-grayscale-2 transition-colors group-hover:bg-grayscale-3 dark:bg-grayscale-2 dark:group-hover:bg-grayscale-3",
+      )}
+    >
+      <div
+        className={cn(
+          "absolute inset-x-0 top-2.5 mx-auto flex w-[104px] flex-col gap-1.5 rounded-[14px] bg-[#141414] p-1.5 shadow-[0_10px_18px_-10px_rgb(0_0_0/0.5),inset_0_1px_0_rgb(255_255_255/0.08)]",
+          featured && "top-6",
+        )}
+      >
+        <div className="flex h-1 items-center justify-center gap-1.5">
+          {contactlessPreviewLightDelays.map((delay) => (
+            <span
+              className={cn(
+                "size-1 rounded-full bg-[#2a2a2a] transition-colors duration-75 [@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-[#5dff8f]",
+                delay,
+              )}
+              key={delay}
+            />
+          ))}
+        </div>
+        <div className="relative grid h-14 place-items-center rounded-[9px] bg-[#1a1a1a] shadow-[inset_0_1px_2px_rgb(0_0_0/0.8)]">
+          <ContactlessSymbol
+            className="relative h-5 w-4 text-[#3a3a3a]"
+            strokeWidth={2}
+          />
+        </div>
+      </div>
+
+      <div
+        className={cn(
+          "absolute inset-x-0 top-24 mx-auto w-[76px] drop-shadow-[0_6px_8px_rgb(0_0_0/0.25)] transition-transform duration-300 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-[66px] [@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-6 motion-reduce:[@media(hover:hover)_and_(pointer:fine)]:group-hover:translate-y-0 motion-reduce:[@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-0",
+          featured && "top-[7.5rem]",
+        )}
+      >
+        <PaymentCardFace card={contactlessPreviewCard} />
+      </div>
+    </div>
+  );
+}
+
 function CassettePlayerPreview({ featured = false }: { featured?: boolean }) {
   return (
     <div
@@ -623,6 +697,10 @@ export function ExperimentPreview({
         </div>
       </div>
     );
+  }
+
+  if (type === "contactless-payment") {
+    return <ContactlessPaymentPreview featured={featured} />;
   }
 
   if (type === "cassette-player") {
