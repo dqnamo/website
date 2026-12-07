@@ -115,6 +115,14 @@ export const experiments = [
       "A hi-fi volume knob that hangs on to each notch, then clicks into the next.",
     preview: "detent-knob",
   },
+  {
+    title: "Contactless Payment",
+    href: "/lab/contactless-payment",
+    added: "2026-12-07",
+    description:
+      "A card reader you pay by tapping a card from your wallet, with the lights, the tick and the chime.",
+    preview: "contactless-payment",
+  },
 ] as const;
 
 // Scramble Text has a custom card in the grid rather than an ExperimentPreview.
