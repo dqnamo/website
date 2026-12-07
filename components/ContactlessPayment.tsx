@@ -538,7 +538,7 @@ function ReaderScreen({
     >
       <div aria-live="polite" className="sr-only" role="status">
         {expanded
-          ? `Thanks for subscribing. You're on the ${plan}.`
+          ? `You're on the ${plan}.`
           : phase === "approved" || phase === "returning"
             ? `Approved. Paid ${price} with ${networkNames[card.network]} ending ${card.last4}.`
             : phase === "reading"
@@ -623,10 +623,7 @@ function ReaderScreen({
               transition={{ duration: 0.3, ease: easeOut }}
               variants={thanksVariants}
             >
-              <span className="font-medium text-[17px] leading-tight tracking-[-0.01em]">
-                Thanks for subscribing
-              </span>
-              <span className="text-[13px] text-white/50 leading-tight">
+              <span className="font-medium text-[15px] leading-tight tracking-[-0.01em]">
                 You&apos;re on the {plan}.
               </span>
             </motion.div>
