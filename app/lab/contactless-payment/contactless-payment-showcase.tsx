@@ -61,6 +61,15 @@ const savedCards: PaymentCard[] = [
   },
 ];
 
+/** The app being subscribed to, shown on the reader once paid. */
+function AppIcon() {
+  return (
+    <span className="grid size-12 place-items-center rounded-[14px] bg-[linear-gradient(160deg,#ffffff,#e4e4e2)] shadow-[0_6px_16px_-6px_rgb(0_0_0/0.6),inset_0_-1px_0_rgb(0_0_0/0.12)]">
+      <span className="block size-7 bg-[#111] [-webkit-mask-image:url('/images/receipt-printer-logo.png')] [-webkit-mask-position:center] [-webkit-mask-repeat:no-repeat] [-webkit-mask-size:contain] [mask-image:url('/images/receipt-printer-logo.png')] [mask-position:center] [mask-repeat:no-repeat] [mask-size:contain]" />
+    </span>
+  );
+}
+
 export function ContactlessPaymentShowcase() {
   const [sound, setSound] = useState(true);
 
@@ -88,18 +97,16 @@ export function ContactlessPaymentShowcase() {
         </button>
 
         <ContactlessPayment
+          appIcon={<AppIcon />}
           cadence="/month"
           cards={savedCards}
           className="relative z-[1]"
+          hint="Swipe to switch cards. Tap or drag one up to pay."
           note="Billed monthly"
           plan="Pro plan"
           price="£24"
           sound={sound}
         />
-
-        <p className="relative z-[1] mt-6 text-center text-grayscale-9 text-xs">
-          Swipe to switch cards. Tap or drag one up to pay.
-        </p>
       </div>
     </div>
   );

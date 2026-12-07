@@ -16,6 +16,8 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useId,
@@ -55,11 +57,23 @@ export type ContactlessPaymentProps = {
   note?: string;
   /** Plays the success chime. */
   sound?: boolean;
+  /** Shown on the reader's thank-you screen once paid. */
+  appIcon?: ReactNode;
+  /** A line of help under the wallet, hidden once paid. */
+  hint?: ReactNode;
   onPaid?: (card: PaymentCard) => void;
+  /** Called from the thank-you screen's button, which also starts over. */
+  onGetStarted?: () => void;
   className?: string;
 };
 
-type Phase = "idle" | "presenting" | "reading" | "approved" | "returning";
+type Phase =
+  | "idle"
+  | "presenting"
+  | "reading"
+  | "approved"
+  | "complete"
+  | "resetting";
 
 /** Where the light falls on a card: the pointer across it, 0 to 1, and how bright the glare is. */
 export type CardShine = {
@@ -99,7 +113,6 @@ const REST_POSE = { lift: 0, tilt: 0, y: 0 };
  * and is held over it at an angle rather than square.
  */
 const FLIGHT_SECONDS = 0.7;
-const RETURN_SECONDS = 0.6;
 const LANDING_LIFT = 0.5;
 const LANDING_TILT = 10;
 
@@ -440,13 +453,13 @@ function ApprovedTick({ move }: { move: boolean }) {
   return (
     <motion.span
       animate={{ opacity: 1, transform: "scale(1)" }}
-      className="grid size-9 shrink-0 place-items-center rounded-full bg-[#2fd36b] text-[#04210f]"
+      className="grid size-7 shrink-0 place-items-center rounded-full bg-[#2fd36b] text-[#04210f]"
       initial={{ opacity: 0, transform: move ? "scale(0.85)" : "scale(1)" }}
       transition={{ duration: 0.22, ease: easeOut }}
     >
       <svg
         aria-hidden="true"
-        className="size-5"
+        className="size-4"
         fill="none"
         viewBox="0 0 24 24"
       >
@@ -465,24 +478,40 @@ function ApprovedTick({ move }: { move: boolean }) {
   );
 }
 
+const thanksVariants = {
+  hidden: { opacity: 0, transform: "translateY(6px)" },
+  shown: { opacity: 1, transform: "translateY(0px)" },
+};
+
+/**
+ * The reader's screen. It rests as a strip at the top of the reader, and
+ * once paid it grows down over the contactless area to fill the reader.
+ */
 function ReaderScreen({
+  appIcon,
   cadence,
   card,
+  getStartedRef,
   move,
   note,
+  onGetStarted,
   phase,
   plan,
   price,
 }: {
+  appIcon?: ReactNode;
   cadence?: string;
   card: PaymentCard;
+  getStartedRef: RefObject<HTMLButtonElement | null>;
   move: boolean;
   note?: string;
+  onGetStarted: () => void;
   phase: Phase;
   plan: string;
   price: string;
 }) {
-  const approved = phase === "approved" || phase === "returning";
+  const expanded = phase === "complete";
+  const strip = phase === "approved" ? "approved" : expanded ? null : "price";
   const enter = {
     initial: { opacity: 0, transform: move ? "translateY(6px)" : "none" },
     animate: { opacity: 1, transform: "translateY(0px)" },
@@ -491,60 +520,120 @@ function ReaderScreen({
   };
 
   return (
-    <div className="relative isolate h-[5.25rem] overflow-hidden rounded-[14px] bg-[#080808] p-4 text-white shadow-[inset_0_1px_3px_rgb(0_0_0/0.9),0_1px_0_rgb(255_255_255/0.07)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:bg-[linear-gradient(160deg,rgb(255_255_255/0.06),transparent_45%)] after:content-['']">
+    <div
+      className={cn(
+        "absolute inset-0 isolate overflow-hidden rounded-[14px] bg-[#080808] text-white shadow-[inset_0_1px_3px_rgb(0_0_0/0.9)] transition-[clip-path] duration-500 [transition-timing-function:cubic-bezier(0.77,0,0.175,1)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:bg-[linear-gradient(160deg,rgb(255_255_255/0.06),transparent_45%)] after:content-[''] motion-reduce:transition-none",
+        expanded
+          ? "delay-200 [clip-path:inset(0_0_0_0_round_14px)]"
+          : "delay-150 [clip-path:inset(0_0_calc(100%_-_5.25rem)_0_round_14px)]",
+      )}
+    >
       <div aria-live="polite" className="sr-only" role="status">
-        {approved
-          ? `Approved. Paid ${price} with ${networkNames[card.network]} ending ${card.last4}.`
-          : phase === "reading"
-            ? "Reading card"
-            : ""}
+        {expanded
+          ? `Thanks for subscribing. You're on the ${plan}.`
+          : phase === "approved"
+            ? `Approved. Paid ${price} with ${networkNames[card.network]} ending ${card.last4}.`
+            : phase === "reading"
+              ? "Reading card"
+              : ""}
       </div>
 
-      <AnimatePresence initial={false} mode="popLayout">
-        {approved ? (
-          <motion.div
-            className="flex h-full items-center gap-3"
-            key="approved"
-            {...enter}
-          >
-            <ApprovedTick move={move} />
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="font-medium text-[15px] leading-none">
-                Approved
-              </span>
-              <span className="truncate text-[12px] text-white/50 leading-none">
-                {price} · {networkNames[card.network]} •••• {card.last4}
-              </span>
-            </div>
-          </motion.div>
-        ) : (
-          <motion.div
-            className="flex h-full flex-col justify-center"
-            key="price"
-            {...enter}
-          >
-            <div className="flex items-start justify-between gap-3">
+      <div className="relative h-[5.25rem] p-4">
+        <AnimatePresence initial={false} mode="popLayout">
+          {strip === "approved" ? (
+            <motion.div
+              className="flex h-full items-center gap-2.5"
+              key="approved"
+              {...enter}
+            >
+              <ApprovedTick move={move} />
               <div className="flex min-w-0 flex-col gap-1">
-                <span className="truncate font-medium text-[12px] text-white/55 leading-none">
-                  {plan}
+                <span className="font-medium text-[14px] leading-none">
+                  Approved
                 </span>
-                <span className="flex items-baseline gap-1">
-                  <span className="font-number font-semibold text-[30px] leading-none tracking-[-0.02em]">
-                    {price}
-                  </span>
-                  {cadence ? (
-                    <span className="text-[12px] text-white/45">{cadence}</span>
-                  ) : null}
+                <span className="truncate text-[12px] text-white/50 leading-none">
+                  {price} · {networkNames[card.network]} •••• {card.last4}
                 </span>
               </div>
-              {note ? (
-                <span className="shrink-0 rounded-full bg-white/[0.07] px-2 py-1 font-medium text-[10px] text-white/55 leading-none">
-                  {note}
-                </span>
-              ) : null}
-            </div>
+            </motion.div>
+          ) : strip === "price" ? (
+            <motion.div
+              className="flex h-full flex-col justify-center"
+              key="price"
+              {...enter}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="truncate font-medium text-[12px] text-white/55 leading-none">
+                    {plan}
+                  </span>
+                  <span className="flex items-baseline gap-1">
+                    <span className="font-number font-semibold text-[30px] leading-none tracking-[-0.02em]">
+                      {price}
+                    </span>
+                    {cadence ? (
+                      <span className="text-[12px] text-white/45">
+                        {cadence}
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+                {note ? (
+                  <span className="shrink-0 rounded-full bg-white/[0.07] px-2 py-1 font-medium text-[10px] text-white/55 leading-none">
+                    {note}
+                  </span>
+                ) : null}
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </div>
+
+      <AnimatePresence>
+        {expanded ? (
+          <motion.div
+            animate="shown"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center"
+            exit={{ opacity: 0, transition: { duration: 0.15 } }}
+            initial="hidden"
+            key="thanks"
+            transition={{
+              delayChildren: move ? 0.38 : 0,
+              staggerChildren: move ? 0.06 : 0,
+            }}
+          >
+            {appIcon ? (
+              <motion.span
+                transition={{ duration: 0.3, ease: easeOut }}
+                variants={thanksVariants}
+              >
+                {appIcon}
+              </motion.span>
+            ) : null}
+            <motion.div
+              className="flex flex-col gap-1.5"
+              transition={{ duration: 0.3, ease: easeOut }}
+              variants={thanksVariants}
+            >
+              <span className="font-medium text-[17px] leading-tight tracking-[-0.01em]">
+                Thanks for subscribing
+              </span>
+              <span className="text-[13px] text-white/50 leading-tight">
+                You&apos;re on the {plan}.
+              </span>
+            </motion.div>
+            <motion.button
+              className="mt-1 h-9 cursor-pointer rounded-full bg-white px-4 font-medium text-[#0a0a0a] text-[13px] outline-none transition-[background-color,scale] duration-150 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#080808] active:scale-[0.97]"
+              onClick={onGetStarted}
+              ref={getStartedRef}
+              transition={{ duration: 0.3, ease: easeOut }}
+              type="button"
+              variants={thanksVariants}
+            >
+              Get started
+            </motion.button>
           </motion.div>
-        )}
+        ) : null}
       </AnimatePresence>
     </div>
   );
@@ -843,10 +932,13 @@ const wait = (ms: number) =>
   });
 
 export function ContactlessPayment({
+  appIcon,
   cadence,
   cards,
   className,
+  hint,
   note,
+  onGetStarted,
   onPaid,
   plan,
   price,
@@ -864,10 +956,17 @@ export function ContactlessPayment({
   const buttonsRef = useRef(new Map<string, HTMLButtonElement>());
   const refocusRef = useRef(false);
   const soundRef = useRef(sound);
+  const walletRef = useRef<HTMLDivElement>(null);
+  const getStartedRef = useRef<HTMLButtonElement>(null);
+  const paidCardRef = useRef<CardHandle | null>(null);
+  /** Where focus should go when the wallet hides, and when it comes back. */
+  const focusNextRef = useRef<"thanks" | "card" | null>(null);
+  const [readerShift, setReaderShift] = useState(0);
 
   const count = cards.length;
   const activeCard = cards[active];
   const interactive = phase === "idle";
+  const walletHidden = phase === "complete" || phase === "resetting";
 
   useEffect(() => {
     soundRef.current = sound;
@@ -991,27 +1090,61 @@ export function ContactlessPayment({
         return;
       }
 
-      go("returning");
-
-      // And back the same way: one smooth move, turning square as it goes.
-      const home = move
-        ? { duration: RETURN_SECONDS, ease: easeInOut }
-        : { duration: 0 };
-
-      animate(handle.x, 0, home);
-      animate(handle.y, 0, home);
-      animate(handle.tilt, 0, home);
-      animate(handle.lift, 0, home);
-
-      await wait(move ? RETURN_SECONDS * 1000 : 0);
+      // The cards fade away, the reader settles into the middle, and its
+      // screen grows to fill it with a thank-you.
+      const wallet = walletRef.current;
+      paidCardRef.current = handle;
+      focusNextRef.current =
+        wallet &&
+        document.activeElement &&
+        wallet.contains(document.activeElement)
+          ? "thanks"
+          : null;
+      setReaderShift((wallet?.offsetHeight ?? 0) / 2);
       setLit(0);
-
-      if (mountedRef.current) {
-        go("idle");
-      }
+      go("complete");
     },
     [active, cards, go, move, onPaid],
   );
+
+  const startOver = useCallback(async () => {
+    if (phaseRef.current !== "complete") {
+      return;
+    }
+
+    onGetStarted?.();
+    focusNextRef.current =
+      document.activeElement === getStartedRef.current ? "card" : null;
+    go("resetting");
+
+    // Put the paid card back in the wallet while nobody can see it.
+    const handle = paidCardRef.current;
+
+    if (handle) {
+      handle.x.set(0);
+      handle.y.set(0);
+      handle.tilt.set(0);
+      handle.lift.set(0);
+    }
+
+    await wait(move ? 550 : 0);
+
+    if (mountedRef.current) {
+      go("idle");
+    }
+  }, [go, move, onGetStarted]);
+
+  useEffect(() => {
+    if (phase === "complete" && focusNextRef.current === "thanks") {
+      focusNextRef.current = null;
+      getStartedRef.current?.focus({ preventScroll: true });
+    }
+
+    if (phase === "idle" && focusNextRef.current === "card") {
+      focusNextRef.current = null;
+      buttonsRef.current.get(cards[active].id)?.focus({ preventScroll: true });
+    }
+  }, [active, cards, phase]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key === "ArrowRight") {
@@ -1031,126 +1164,170 @@ export function ContactlessPayment({
       )}
     >
       {/* The reader. */}
-      <div className="relative z-10 rounded-[30px] bg-[#141414] p-3.5 shadow-[0_30px_50px_-24px_rgb(0_0_0/0.55),0_12px_20px_-12px_rgb(0_0_0/0.35),inset_0_1px_0_rgb(255_255_255/0.08),inset_0_0_0_1px_rgb(255_255_255/0.04)] before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:bg-[url('/textures/plastic-noise.webp')] before:bg-[length:180px_180px] before:opacity-30 before:mix-blend-overlay before:content-['']">
+      <motion.div
+        animate={{ y: walletHidden ? readerShift : 0 }}
+        className="relative z-10 rounded-[30px] bg-[#141414] p-3.5 shadow-[0_30px_50px_-24px_rgb(0_0_0/0.55),0_12px_20px_-12px_rgb(0_0_0/0.35),inset_0_1px_0_rgb(255_255_255/0.08),inset_0_0_0_1px_rgb(255_255_255/0.04)] before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:bg-[url('/textures/plastic-noise.webp')] before:bg-[length:180px_180px] before:opacity-30 before:mix-blend-overlay before:content-['']"
+        initial={false}
+        transition={{
+          delay: phase === "complete" ? 0.2 : 0,
+          duration: move ? 0.55 : 0,
+          ease: easeInOut,
+        }}
+      >
         <div className="relative flex flex-col gap-3.5">
           <div className="pt-1">
             <StatusLights lit={lit} />
           </div>
 
-          <ReaderScreen
-            cadence={cadence}
-            card={activeCard}
-            move={move}
-            note={note}
-            phase={phase}
-            plan={plan}
-            price={price}
-          />
+          <div className="relative flex flex-col gap-3.5">
+            {/* Room for the screen at rest; it lies over everything below. */}
+            <div aria-hidden="true" className="h-[5.25rem]" />
 
-          <div
-            className="relative grid h-[calc(var(--card-w)*0.6306+1.25rem)] w-[calc(var(--card-w)+1.25rem)] place-items-center rounded-[20px] bg-[radial-gradient(circle_at_50%_40%,#1d1d1d,#111)] shadow-[inset_0_1px_3px_rgb(0_0_0/0.8),inset_0_0_0_1px_rgb(255_255_255/0.03),0_1px_0_rgb(255_255_255/0.06)]"
-            ref={targetRef}
-          >
-            <ContactlessSymbol
-              className="relative h-14 w-12 text-[#3a3a3a] drop-shadow-[0_1px_0_rgb(255_255_255/0.05)]"
-              strokeWidth={1.8}
+            <div
+              className={cn(
+                "relative grid h-[calc(var(--card-w)*0.6306+1.25rem)] w-[calc(var(--card-w)+1.25rem)] place-items-center rounded-[20px] bg-[radial-gradient(circle_at_50%_40%,#1d1d1d,#111)] shadow-[inset_0_1px_3px_rgb(0_0_0/0.8),inset_0_0_0_1px_rgb(255_255_255/0.03),0_1px_0_rgb(255_255_255/0.06)] transition-opacity duration-300",
+                phase === "complete" ? "opacity-0" : "opacity-100",
+              )}
+              ref={targetRef}
+            >
+              <ContactlessSymbol
+                className="relative h-14 w-12 text-[#3a3a3a] drop-shadow-[0_1px_0_rgb(255_255_255/0.05)]"
+                strokeWidth={1.8}
+              />
+            </div>
+
+            <ReaderScreen
+              appIcon={appIcon}
+              cadence={cadence}
+              card={activeCard}
+              getStartedRef={getStartedRef}
+              move={move}
+              note={note}
+              onGetStarted={startOver}
+              phase={phase}
+              plan={plan}
+              price={price}
             />
           </div>
         </div>
-      </div>
+      </motion.div>
 
       {/* The wallet. */}
-      <section
-        aria-label="Saved cards"
-        aria-roledescription="carousel"
-        className="relative z-20 mt-12 h-[calc(var(--card-w)*0.6306+2.5rem)] w-full"
-        onKeyDown={handleKeyDown}
-        ref={deckRef}
+      <motion.div
+        animate={{
+          opacity: walletHidden ? 0 : 1,
+          transform:
+            walletHidden && move ? "translateY(8px)" : "translateY(0px)",
+        }}
+        className={cn(
+          "relative z-20 flex w-full flex-col items-center pt-12",
+          walletHidden && "pointer-events-none",
+        )}
+        inert={walletHidden}
+        initial={false}
+        ref={walletRef}
+        transition={{
+          delay: phase === "idle" ? 0.05 : 0,
+          duration: 0.3,
+          ease: easeOut,
+        }}
       >
-        {cards.map((card, index) => {
-          const depth = (index - active + count) % count;
-
-          return (
-            <DeckCard
-              card={card}
-              depth={depth}
-              interactive={interactive}
-              isFront={depth === 0}
-              key={card.id}
-              onPay={pay}
-              onSwipe={cycle}
-              ref={(element) => {
-                if (element) {
-                  buttonsRef.current.set(card.id, element);
-                } else {
-                  buttonsRef.current.delete(card.id);
-                }
-              }}
-              total={count}
-            />
-          );
-        })}
-      </section>
-
-      <div className="mt-1 flex w-[var(--card-w)] items-center justify-between gap-3">
-        <button
-          aria-label="Previous card"
-          className="grid size-8 shrink-0 place-items-center rounded-full border border-grayscale-4 bg-grayscale-1 text-grayscale-11 transition-[background-color,color,transform] duration-150 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] hover:bg-grayscale-3 hover:text-grayscale-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grayscale-7 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50 dark:bg-grayscale-3 dark:hover:bg-grayscale-4"
-          disabled={!interactive}
-          onClick={() => cycle(-1)}
-          type="button"
+        <section
+          aria-label="Saved cards"
+          aria-roledescription="carousel"
+          className="relative h-[calc(var(--card-w)*0.6306+2.5rem)] w-full"
+          onKeyDown={handleKeyDown}
+          ref={deckRef}
         >
-          <CaretLeftIcon size={14} weight="bold" />
-        </button>
+          {cards.map((card, index) => {
+            const depth = (index - active + count) % count;
 
-        <div className="flex min-w-0 flex-1 flex-col items-center gap-2">
-          <div className="grid w-full place-items-center">
-            <AnimatePresence initial={false} mode="popLayout">
-              <motion.p
-                animate={{ opacity: 1, transform: "translateY(0px)" }}
-                className="col-start-1 row-start-1 truncate font-medium text-grayscale-12 text-xs"
-                exit={{
-                  opacity: 0,
-                  transform: move ? "translateY(-4px)" : "none",
-                }}
-                initial={{
-                  opacity: 0,
-                  transform: move ? "translateY(4px)" : "none",
-                }}
-                key={activeCard.id}
-                transition={{ duration: 0.18, ease: easeOut }}
-              >
-                {networkNames[activeCard.network]} {activeCard.label}{" "}
-                <span className="font-mono text-grayscale-10">
-                  •••• {activeCard.last4}
-                </span>
-              </motion.p>
-            </AnimatePresence>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {cards.map((card, index) => (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "size-1.5 rounded-full transition-colors duration-200",
-                  index === active ? "bg-grayscale-12" : "bg-grayscale-6",
-                )}
+            return (
+              <DeckCard
+                card={card}
+                depth={depth}
+                interactive={interactive}
+                isFront={depth === 0}
                 key={card.id}
+                onPay={pay}
+                onSwipe={cycle}
+                ref={(element) => {
+                  if (element) {
+                    buttonsRef.current.set(card.id, element);
+                  } else {
+                    buttonsRef.current.delete(card.id);
+                  }
+                }}
+                total={count}
               />
-            ))}
+            );
+          })}
+        </section>
+
+        <div className="mt-1 flex w-[var(--card-w)] items-center justify-between gap-3">
+          <button
+            aria-label="Previous card"
+            className="grid size-8 shrink-0 place-items-center rounded-full border border-grayscale-4 bg-grayscale-1 text-grayscale-11 transition-[background-color,color,transform] duration-150 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] hover:bg-grayscale-3 hover:text-grayscale-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grayscale-7 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50 dark:bg-grayscale-3 dark:hover:bg-grayscale-4"
+            disabled={!interactive}
+            onClick={() => cycle(-1)}
+            type="button"
+          >
+            <CaretLeftIcon size={14} weight="bold" />
+          </button>
+
+          <div className="flex min-w-0 flex-1 flex-col items-center gap-2">
+            <div className="grid w-full place-items-center">
+              <AnimatePresence initial={false} mode="popLayout">
+                <motion.p
+                  animate={{ opacity: 1, transform: "translateY(0px)" }}
+                  className="col-start-1 row-start-1 truncate font-medium text-grayscale-12 text-xs"
+                  exit={{
+                    opacity: 0,
+                    transform: move ? "translateY(-4px)" : "none",
+                  }}
+                  initial={{
+                    opacity: 0,
+                    transform: move ? "translateY(4px)" : "none",
+                  }}
+                  key={activeCard.id}
+                  transition={{ duration: 0.18, ease: easeOut }}
+                >
+                  {networkNames[activeCard.network]} {activeCard.label}{" "}
+                  <span className="font-mono text-grayscale-10">
+                    •••• {activeCard.last4}
+                  </span>
+                </motion.p>
+              </AnimatePresence>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {cards.map((card, index) => (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "size-1.5 rounded-full transition-colors duration-200",
+                    index === active ? "bg-grayscale-12" : "bg-grayscale-6",
+                  )}
+                  key={card.id}
+                />
+              ))}
+            </div>
           </div>
+
+          <button
+            aria-label="Next card"
+            className="grid size-8 shrink-0 place-items-center rounded-full border border-grayscale-4 bg-grayscale-1 text-grayscale-11 transition-[background-color,color,transform] duration-150 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] hover:bg-grayscale-3 hover:text-grayscale-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grayscale-7 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50 dark:bg-grayscale-3 dark:hover:bg-grayscale-4"
+            disabled={!interactive}
+            onClick={() => cycle(1)}
+            type="button"
+          >
+            <CaretRightIcon size={14} weight="bold" />
+          </button>
         </div>
 
-        <button
-          aria-label="Next card"
-          className="grid size-8 shrink-0 place-items-center rounded-full border border-grayscale-4 bg-grayscale-1 text-grayscale-11 transition-[background-color,color,transform] duration-150 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] hover:bg-grayscale-3 hover:text-grayscale-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-grayscale-7 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50 dark:bg-grayscale-3 dark:hover:bg-grayscale-4"
-          disabled={!interactive}
-          onClick={() => cycle(1)}
-          type="button"
-        >
-          <CaretRightIcon size={14} weight="bold" />
-        </button>
-      </div>
+        {hint ? (
+          <p className="mt-6 text-center text-grayscale-9 text-xs">{hint}</p>
+        ) : null}
+      </motion.div>
     </div>
   );
 }
