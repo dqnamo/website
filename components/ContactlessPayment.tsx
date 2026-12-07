@@ -9,11 +9,13 @@ import {
   type PanInfo,
   useMotionValue,
   useReducedMotion,
+  useSpring,
   useTransform,
 } from "motion/react";
 import {
   type CSSProperties,
   type KeyboardEvent,
+  type PointerEvent,
   useCallback,
   useEffect,
   useId,
@@ -59,6 +61,13 @@ export type ContactlessPaymentProps = {
 
 type Phase = "idle" | "presenting" | "reading" | "approved" | "returning";
 
+/** Where the light falls on a card: the pointer across it, 0 to 1, and how bright the glare is. */
+export type CardShine = {
+  glare: MotionValue<number>;
+  x: MotionValue<number>;
+  y: MotionValue<number>;
+};
+
 type CardHandle = {
   element: HTMLElement;
   lift: MotionValue<number>;
@@ -93,6 +102,9 @@ const FLIGHT_SECONDS = 0.7;
 const RETURN_SECONDS = 0.6;
 const LANDING_LIFT = 0.5;
 const LANDING_TILT = 7;
+
+/** How far the front card tips towards the pointer, in degrees. */
+const POINTER_TILT = 9;
 
 /** Milliseconds between the reader's four status lights coming on. */
 const LIGHT_STEP = 150;
@@ -273,13 +285,46 @@ function NetworkMark({
 /* Card face                                                                   */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Light on the card: a soft wash from the top left, two bands of sheen that
+ * sweep across as the card tips, and a glare that follows the pointer.
+ */
+function CardSheen({ shine }: { shine?: CardShine }) {
+  const centre = useMotionValue(0.5);
+  const dark = useMotionValue(0);
+  const x = shine?.x ?? centre;
+  const y = shine?.y ?? centre;
+  const sweep = useTransform(x, [0, 1], ["-16%", "16%"]);
+  const sweepY = useTransform(y, [0, 1], ["-6%", "6%"]);
+  const glareX = useTransform(x, [0, 1], ["-25%", "25%"]);
+  const glareY = useTransform(y, [0, 1], ["-25%", "25%"]);
+
+  return (
+    <>
+      <motion.span
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-y-1/4 -left-1/2 w-[200%] bg-[linear-gradient(110deg,transparent_24%,rgb(255_255_255/0.07)_29%,transparent_33%,transparent_40%,rgb(255_255_255/0.05)_44%,rgb(255_255_255/0.2)_48.5%,rgb(255_255_255/0.32)_50%,rgb(255_255_255/0.08)_54%,transparent_60%)]"
+        style={{ x: sweep, y: sweepY }}
+      />
+      <motion.span
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-1/2 -left-1/2 h-[200%] w-[200%] bg-[radial-gradient(circle_closest-side,rgb(255_255_255/0.4),rgb(255_255_255/0.16)_32%,rgb(255_255_255/0.04)_60%,transparent_80%)]"
+        style={{ opacity: shine?.glare ?? dark, x: glareX, y: glareY }}
+      />
+    </>
+  );
+}
+
 export function PaymentCardFace({
   card,
   className,
+  shine,
   style,
 }: {
   card: PaymentCard;
   className?: string;
+  /** Moves the sheen and glare with the pointer. Static without it. */
+  shine?: CardShine;
   style?: CSSProperties;
 }) {
   const light = card.ink === "light";
@@ -294,14 +339,14 @@ export function PaymentCardFace({
           light ? "text-white" : "text-[#2b2418]",
         )}
       >
-        {/* Grain and a soft diagonal sheen, like printed plastic or metal. */}
+        {/* Grain, and a soft wash of light from the top left. */}
         <span
           aria-hidden="true"
           className="absolute inset-0 -z-10 bg-[url('/textures/plastic-noise.webp')] bg-[length:160px_160px] opacity-25 mix-blend-overlay"
         />
         <span
           aria-hidden="true"
-          className="absolute inset-0 -z-10 bg-[linear-gradient(115deg,transparent_30%,rgb(255_255_255/0.16)_48%,transparent_62%)]"
+          className="absolute inset-0 -z-10 bg-[radial-gradient(120%_120%_at_0%_0%,rgb(255_255_255/0.14),transparent_60%),linear-gradient(to_bottom,transparent_55%,rgb(0_0_0/0.12))]"
         />
 
         <div className="flex h-full flex-col justify-between p-[6cqw]">
@@ -342,6 +387,8 @@ export function PaymentCardFace({
             <NetworkMark ink={card.ink} network={card.network} />
           </div>
         </div>
+
+        <CardSheen shine={shine} />
 
         {/* A thin bevel catches the light around the edge. */}
         <span
@@ -547,6 +594,31 @@ function DeckCard({
   const scale = useTransform(lift, [0, 1], [1, 1.045]);
   const liftShadow = useTransform(lift, [0, 1], [0.2, 1]);
 
+  // Under a mouse the card tips towards the pointer, and the light moves with it.
+  const pointerX = useMotionValue(0.5);
+  const pointerY = useMotionValue(0.5);
+  const glareTarget = useMotionValue(0);
+  const lightX = useSpring(pointerX, {
+    damping: 26,
+    mass: 0.5,
+    stiffness: 260,
+  });
+  const lightY = useSpring(pointerY, {
+    damping: 26,
+    mass: 0.5,
+    stiffness: 260,
+  });
+  const glare = useSpring(glareTarget, { damping: 30, stiffness: 200 });
+  const rotateX = useTransform(lightY, [0, 1], [-POINTER_TILT, POINTER_TILT]);
+  const rotateY = useTransform(lightX, [0, 1], [POINTER_TILT, -POINTER_TILT]);
+  const shine = useRef<CardShine>({ glare, x: lightX, y: lightY }).current;
+
+  const flatten = useCallback(() => {
+    pointerX.set(0.5);
+    pointerY.set(0.5);
+    glareTarget.set(0);
+  }, [glareTarget, pointerX, pointerY]);
+
   const handle = (): CardHandle | null =>
     outerRef.current ? { element: outerRef.current, lift, tilt, x, y } : null;
 
@@ -572,8 +644,9 @@ function DeckCard({
   useEffect(() => {
     if (!isFront) {
       pose(false);
+      flatten();
     }
-  }, [isFront, pose]);
+  }, [flatten, isFront, pose]);
 
   // Once a payment is over, pick the hover lean back up if the pointer is still here.
   useEffect(() => {
@@ -596,8 +669,23 @@ function DeckCard({
     }
 
     busyRef.current = true;
+    flatten();
     onPay(current, velocity);
     return true;
+  }
+
+  function handlePointerMove(event: PointerEvent<HTMLButtonElement>) {
+    if (event.pointerType !== "mouse" || reduceMotion || !canLean()) {
+      return;
+    }
+
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const across = (event.clientX - bounds.left) / bounds.width;
+    const down = (event.clientY - bounds.top) / bounds.height;
+
+    pointerX.set(Math.min(Math.max(across, 0), 1));
+    pointerY.set(Math.min(Math.max(down, 0), 1));
+    glareTarget.set(1);
   }
 
   function canLean() {
@@ -688,10 +776,12 @@ function DeckCard({
         onDragStart={() => {
           draggedRef.current = true;
           draggingRef.current = true;
+          flatten();
           animate(lift, 1, { duration: 0.18, ease: easeOut });
         }}
         onHoverEnd={() => {
           hoveringRef.current = false;
+          flatten();
 
           if (canLean()) {
             pose(false);
@@ -708,6 +798,7 @@ function DeckCard({
           draggedRef.current = false;
           axisRef.current = null;
         }}
+        onPointerMove={handlePointerMove}
         ref={ref}
         style={{ rotate, scale, x, y }}
         tabIndex={isFront ? 0 : -1}
@@ -723,14 +814,19 @@ function DeckCard({
           className="absolute inset-0 rounded-[inherit] shadow-[0_24px_40px_-12px_rgb(0_0_0/0.45),0_10px_16px_-8px_rgb(0_0_0/0.3)]"
           style={{ opacity: liftShadow }}
         />
-        <PaymentCardFace card={card} />
-        <motion.span
-          animate={{ opacity: Math.min(depth, DECK_VISIBLE) * 0.12 }}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-[inherit] bg-black"
-          initial={false}
-          transition={{ duration: 0.3, ease: easeOut }}
-        />
+        <motion.div
+          className="relative rounded-[inherit]"
+          style={{ rotateX, rotateY, transformPerspective: 900 }}
+        >
+          <PaymentCardFace card={card} shine={shine} />
+          <motion.span
+            animate={{ opacity: Math.min(depth, DECK_VISIBLE) * 0.12 }}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[inherit] bg-black"
+            initial={false}
+            transition={{ duration: 0.3, ease: easeOut }}
+          />
+        </motion.div>
       </motion.button>
     </motion.div>
   );
