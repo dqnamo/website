@@ -61,11 +61,28 @@ const savedCards: PaymentCard[] = [
   },
 ];
 
-/** The app being subscribed to, shown on the reader once paid. */
+/**
+ * The app being subscribed to, shown on the reader once paid: a rounded
+ * tile with a soft gloss, and the logo's mark in white.
+ */
 function AppIcon() {
   return (
-    <span className="grid size-12 place-items-center rounded-[14px] bg-[linear-gradient(160deg,#ffffff,#e4e4e2)] shadow-[0_6px_16px_-6px_rgb(0_0_0/0.6),inset_0_-1px_0_rgb(0_0_0/0.12)]">
-      <span className="block size-7 bg-[#111] [-webkit-mask-image:url('/images/receipt-printer-logo.png')] [-webkit-mask-position:center] [-webkit-mask-repeat:no-repeat] [-webkit-mask-size:contain] [mask-image:url('/images/receipt-printer-logo.png')] [mask-position:center] [mask-repeat:no-repeat] [mask-size:contain]" />
+    <span className="relative grid size-14 place-items-center overflow-hidden rounded-[15px] bg-[linear-gradient(160deg,#7b8cff_0%,#4f46e5_55%,#3420b8_100%)] shadow-[0_10px_24px_-8px_rgb(79_70_229/0.55),0_2px_6px_rgb(0_0_0/0.45),inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-1px_0_rgb(0_0_0/0.2)]">
+      <span
+        aria-hidden="true"
+        className="absolute inset-0 bg-[radial-gradient(120%_70%_at_50%_0%,rgb(255_255_255/0.28),transparent_60%)]"
+      />
+      {/* The mark from the logo, redrawn: two concave points meeting in the middle. */}
+      <svg
+        aria-hidden="true"
+        className="relative h-8 w-auto text-white drop-shadow-[0_1px_1px_rgb(0_0_0/0.25)]"
+        viewBox="260 160 520 620"
+      >
+        <path
+          d="M260 520C400 470 520 380 525 160V520Z M525 520H780C640 570 540 650 525 780Z"
+          fill="currentColor"
+        />
+      </svg>
     </span>
   );
 }

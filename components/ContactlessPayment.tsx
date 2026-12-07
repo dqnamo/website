@@ -72,6 +72,7 @@ type Phase =
   | "presenting"
   | "reading"
   | "approved"
+  | "returning"
   | "complete"
   | "resetting";
 
@@ -113,6 +114,7 @@ const REST_POSE = { lift: 0, tilt: 0, y: 0 };
  * and is held over it at an angle rather than square.
  */
 const FLIGHT_SECONDS = 0.7;
+const RETURN_SECONDS = 0.6;
 const LANDING_LIFT = 0.5;
 const LANDING_TILT = 10;
 
@@ -511,7 +513,12 @@ function ReaderScreen({
   price: string;
 }) {
   const expanded = phase === "complete";
-  const strip = phase === "approved" ? "approved" : expanded ? null : "price";
+  const strip =
+    phase === "approved" || phase === "returning"
+      ? "approved"
+      : expanded
+        ? null
+        : "price";
   const enter = {
     initial: { opacity: 0, transform: move ? "translateY(6px)" : "none" },
     animate: { opacity: 1, transform: "translateY(0px)" },
@@ -531,7 +538,7 @@ function ReaderScreen({
       <div aria-live="polite" className="sr-only" role="status">
         {expanded
           ? `Thanks for subscribing. You're on the ${plan}.`
-          : phase === "approved"
+          : phase === "approved" || phase === "returning"
             ? `Approved. Paid ${price} with ${networkNames[card.network]} ending ${card.last4}.`
             : phase === "reading"
               ? "Reading card"
@@ -958,10 +965,8 @@ export function ContactlessPayment({
   const soundRef = useRef(sound);
   const walletRef = useRef<HTMLDivElement>(null);
   const getStartedRef = useRef<HTMLButtonElement>(null);
-  const paidCardRef = useRef<CardHandle | null>(null);
   /** Where focus should go when the wallet hides, and when it comes back. */
   const focusNextRef = useRef<"thanks" | "card" | null>(null);
-  const [readerShift, setReaderShift] = useState(0);
 
   const count = cards.length;
   const activeCard = cards[active];
@@ -1090,17 +1095,33 @@ export function ContactlessPayment({
         return;
       }
 
-      // The cards fade away, the reader settles into the middle, and its
-      // screen grows to fill it with a thank-you.
+      go("returning");
+
+      // Back down to the wallet in one smooth move, turning square as it goes.
+      const home = move
+        ? { duration: RETURN_SECONDS, ease: easeInOut }
+        : { duration: 0 };
+
+      animate(handle.x, 0, home);
+      animate(handle.y, 0, home);
+      animate(handle.tilt, 0, home);
+      animate(handle.lift, 0, home);
+
+      await wait(move ? RETURN_SECONDS * 1000 + 120 : 0);
+
+      if (!mountedRef.current) {
+        return;
+      }
+
+      // Then the wallet fades away and the screen grows to fill the reader
+      // with a thank-you.
       const wallet = walletRef.current;
-      paidCardRef.current = handle;
       focusNextRef.current =
         wallet &&
         document.activeElement &&
         wallet.contains(document.activeElement)
           ? "thanks"
           : null;
-      setReaderShift((wallet?.offsetHeight ?? 0) / 2);
       setLit(0);
       go("complete");
     },
@@ -1116,16 +1137,6 @@ export function ContactlessPayment({
     focusNextRef.current =
       document.activeElement === getStartedRef.current ? "card" : null;
     go("resetting");
-
-    // Put the paid card back in the wallet while nobody can see it.
-    const handle = paidCardRef.current;
-
-    if (handle) {
-      handle.x.set(0);
-      handle.y.set(0);
-      handle.tilt.set(0);
-      handle.lift.set(0);
-    }
 
     await wait(move ? 550 : 0);
 
@@ -1164,16 +1175,7 @@ export function ContactlessPayment({
       )}
     >
       {/* The reader. */}
-      <motion.div
-        animate={{ y: walletHidden ? readerShift : 0 }}
-        className="relative z-10 rounded-[30px] bg-[#141414] p-3.5 shadow-[0_30px_50px_-24px_rgb(0_0_0/0.55),0_12px_20px_-12px_rgb(0_0_0/0.35),inset_0_1px_0_rgb(255_255_255/0.08),inset_0_0_0_1px_rgb(255_255_255/0.04)] before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:bg-[url('/textures/plastic-noise.webp')] before:bg-[length:180px_180px] before:opacity-30 before:mix-blend-overlay before:content-['']"
-        initial={false}
-        transition={{
-          delay: phase === "complete" ? 0.2 : 0,
-          duration: move ? 0.55 : 0,
-          ease: easeInOut,
-        }}
-      >
+      <div className="relative z-10 rounded-[30px] bg-[#141414] p-3.5 shadow-[0_30px_50px_-24px_rgb(0_0_0/0.55),0_12px_20px_-12px_rgb(0_0_0/0.35),inset_0_1px_0_rgb(255_255_255/0.08),inset_0_0_0_1px_rgb(255_255_255/0.04)] before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:bg-[url('/textures/plastic-noise.webp')] before:bg-[length:180px_180px] before:opacity-30 before:mix-blend-overlay before:content-['']">
         <div className="relative flex flex-col gap-3.5">
           <div className="pt-1">
             <StatusLights lit={lit} />
@@ -1210,7 +1212,7 @@ export function ContactlessPayment({
             />
           </div>
         </div>
-      </motion.div>
+      </div>
 
       {/* The wallet. */}
       <motion.div
