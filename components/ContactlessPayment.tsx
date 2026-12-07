@@ -19,7 +19,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -69,20 +68,6 @@ export type CardShine = {
   y: MotionValue<number>;
 };
 
-/**
- * A card moving through the wallet: out to one side, then tucked in behind
- * the stack ("toBack"), or the reverse ("toFront").
- */
-type Shuffle = {
-  id: string;
-  key: number;
-  mode: "toBack" | "toFront";
-  /** -1 slides out to the left, 1 to the right. */
-  side: -1 | 1;
-  /** Carries the speed of a swipe into the move. */
-  velocity: number;
-};
-
 type CardHandle = {
   element: HTMLElement;
   lift: MotionValue<number>;
@@ -104,9 +89,6 @@ const networkNames: Record<CardNetwork, string> = {
 const DECK_STEP_Y = 11;
 const DECK_STEP_SCALE = 0.06;
 const DECK_VISIBLE = 3;
-
-/** How far a card slides out of the stack, as a share of its width, before tucking in. */
-const SHUFFLE_REACH = 0.58;
 
 /** The front card leans out of the wallet a little under the pointer. */
 const HOVER_POSE = { lift: 0.35, tilt: 4, y: -14 };
@@ -579,9 +561,7 @@ function DeckCard({
   isFront,
   onPay,
   onSwipe,
-  raised,
   ref,
-  shuffle,
   total,
 }: {
   card: PaymentCard;
@@ -589,11 +569,8 @@ function DeckCard({
   interactive: boolean;
   isFront: boolean;
   onPay: (handle: CardHandle, velocity: { x: number; y: number }) => void;
-  onSwipe: (side: -1 | 1, velocity: number) => void;
-  /** The front card is away at the reader, so the stack steps up a little. */
-  raised: boolean;
+  onSwipe: (direction: 1 | -1) => void;
   ref: (element: HTMLButtonElement | null) => void;
-  shuffle: Shuffle | null;
   total: number;
 }) {
   const reduceMotion = useReducedMotion();
@@ -612,7 +589,7 @@ function DeckCard({
   /** The card's own lean, on top of the sway from swiping it sideways. */
   const tilt = useMotionValue(0);
   const rotate = useTransform(
-    () => tilt.get() + (Math.max(-240, Math.min(240, x.get())) / 240) * 6,
+    () => tilt.get() + (Math.max(-240, Math.min(240, x.get())) / 240) * 9,
   );
   const scale = useTransform(lift, [0, 1], [1, 1.045]);
   const liftShadow = useTransform(lift, [0, 1], [0.2, 1]);
@@ -646,16 +623,13 @@ function DeckCard({
     outerRef.current ? { element: outerRef.current, lift, tilt, x, y } : null;
 
   const pose = useCallback(
-    (hovered: boolean, velocity = { x: 0, y: 0 }, keepX = false) => {
+    (hovered: boolean, velocity = { x: 0, y: 0 }) => {
       const target = hovered && !reduceMotion ? HOVER_POSE : REST_POSE;
       const spring = reduceMotion
         ? { duration: 0 }
         : { type: "spring" as const, duration: 0.45, bounce: 0.2 };
 
-      if (!keepX) {
-        animate(x, 0, { ...spring, velocity: velocity.x });
-      }
-
+      animate(x, 0, { ...spring, velocity: velocity.x });
       animate(y, target.y, { ...spring, velocity: velocity.y });
       animate(tilt, target.tilt, spring);
       animate(lift, target.lift, {
@@ -669,55 +643,10 @@ function DeckCard({
   // A card sent to the back of the wallet leaves its hover lean behind.
   useEffect(() => {
     if (!isFront) {
-      pose(false, undefined, true);
+      pose(false);
       flatten();
     }
   }, [flatten, isFront, pose]);
-
-  // Slide out to the side, change places in the stack, then slide back in.
-  const [layer, setLayer] = useState<"above" | "below" | "tucking" | null>(
-    null,
-  );
-  const shuffleRunRef = useRef(0);
-
-  // Before paint, so the card never shows a frame in its new place in the stack.
-  useLayoutEffect(() => {
-    if (!shuffle || shuffle.id !== card.id) {
-      return;
-    }
-
-    const run = ++shuffleRunRef.current;
-    const width = outerRef.current?.offsetWidth ?? 0;
-
-    if (reduceMotion || !width) {
-      x.set(0);
-      setLayer(null);
-      return;
-    }
-
-    setLayer(shuffle.mode === "toBack" ? "above" : "below");
-
-    animate(x, shuffle.side * width * SHUFFLE_REACH, {
-      type: "spring",
-      duration: 0.24,
-      bounce: 0,
-      velocity: shuffle.velocity,
-    }).then(() => {
-      if (run !== shuffleRunRef.current) {
-        return;
-      }
-
-      // Swap places at the far point, then slide home, staying in view until tucked in.
-      setLayer("tucking");
-      animate(x, 0, { type: "spring", duration: 0.42, bounce: 0.06 }).then(
-        () => {
-          if (run === shuffleRunRef.current) {
-            setLayer(null);
-          }
-        },
-      );
-    });
-  }, [card.id, reduceMotion, shuffle, x]);
 
   // Once a payment is over, pick the hover lean back up if the pointer is still here.
   useEffect(() => {
@@ -784,12 +713,15 @@ function DeckCard({
     if (axis === "x") {
       const offset = x.get();
 
-      // A swipe either way throws the card to the back of the wallet.
-      if (Math.abs(offset) > 72 || Math.abs(velocity.x) > 500) {
-        const side = (offset || velocity.x) < 0 ? -1 : 1;
+      if (offset < -72 || velocity.x < -500) {
+        onSwipe(1);
+        pose(false, velocity);
+        return;
+      }
 
-        onSwipe(side, velocity.x);
-        pose(false, { x: 0, y: velocity.y }, true);
+      if (offset > 72 || velocity.x > 500) {
+        onSwipe(-1);
+        pose(false, velocity);
         return;
       }
     }
@@ -797,25 +729,18 @@ function DeckCard({
     pose(hoveringRef.current, velocity);
   }
 
-  // Stay visible while sliding round the stack, even if heading out of view.
-  const visible = depth < DECK_VISIBLE || layer !== null;
-  const step = Math.max(
-    Math.min(depth, DECK_VISIBLE) - (raised && depth > 0 ? 0.5 : 0),
-    0,
-  );
-  const zIndex =
-    layer === "above" ? total + 1 : layer === "below" ? 0 : total - depth;
+  const visible = depth < DECK_VISIBLE;
 
   return (
     <motion.div
       animate={{
         opacity: visible ? 1 : 0,
-        transform: `translateY(${step * DECK_STEP_Y}px) scale(${1 - step * DECK_STEP_SCALE})`,
+        transform: `translateY(${Math.min(depth, DECK_VISIBLE) * DECK_STEP_Y}px) scale(${1 - Math.min(depth, DECK_VISIBLE) * DECK_STEP_SCALE})`,
       }}
       className="absolute inset-x-0 top-0 mx-auto w-[var(--card-w)] origin-bottom"
       initial={false}
       ref={outerRef}
-      style={{ zIndex }}
+      style={{ zIndex: total - depth }}
       transition={
         reduceMotion
           ? { duration: 0 }
@@ -896,7 +821,7 @@ function DeckCard({
           />
           <PaymentCardFace card={card} shine={shine} />
           <motion.span
-            animate={{ opacity: step * 0.12 }}
+            animate={{ opacity: Math.min(depth, DECK_VISIBLE) * 0.12 }}
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 rounded-[inherit] bg-black"
             initial={false}
@@ -943,8 +868,6 @@ export function ContactlessPayment({
   const count = cards.length;
   const activeCard = cards[active];
   const interactive = phase === "idle";
-  const raised =
-    phase === "presenting" || phase === "reading" || phase === "approved";
 
   useEffect(() => {
     soundRef.current = sound;
@@ -963,16 +886,8 @@ export function ContactlessPayment({
     setPhase(next);
   }, []);
 
-  const [shuffle, setShuffle] = useState<Shuffle | null>(null);
-  const shuffleKeyRef = useRef(0);
-
-  /**
-   * Next sends the front card out to the left and behind the stack; previous
-   * brings the back card out the same way and onto the top. A swipe throws
-   * the front card to the back, out the side it was thrown.
-   */
   const cycle = useCallback(
-    (direction: 1 | -1, throwSide?: -1 | 1, velocity = 0) => {
+    (direction: 1 | -1) => {
       if (phaseRef.current !== "idle") {
         return;
       }
@@ -981,25 +896,9 @@ export function ContactlessPayment({
       refocusRef.current = Boolean(
         deck && document.activeElement && deck.contains(document.activeElement),
       );
-
-      const moving = direction === 1 ? active : (active - 1 + count) % count;
-
-      shuffleKeyRef.current += 1;
-      setShuffle({
-        id: cards[moving].id,
-        key: shuffleKeyRef.current,
-        mode: direction === 1 ? "toBack" : "toFront",
-        side: throwSide ?? -1,
-        velocity,
-      });
-      setActive((active + direction + count) % count);
+      setActive((current) => (current + direction + count) % count);
     },
-    [active, cards, count],
-  );
-
-  const handleSwipe = useCallback(
-    (side: -1 | 1, velocity: number) => cycle(1, side, velocity),
-    [cycle],
+    [count],
   );
 
   // Keep focus on the front card as the deck turns under the keyboard.
@@ -1179,8 +1078,7 @@ export function ContactlessPayment({
               isFront={depth === 0}
               key={card.id}
               onPay={pay}
-              onSwipe={handleSwipe}
-              raised={raised}
+              onSwipe={cycle}
               ref={(element) => {
                 if (element) {
                   buttonsRef.current.set(card.id, element);
@@ -1188,7 +1086,6 @@ export function ContactlessPayment({
                   buttonsRef.current.delete(card.id);
                 }
               }}
-              shuffle={shuffle}
               total={count}
             />
           );
