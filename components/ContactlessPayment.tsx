@@ -436,7 +436,6 @@ function ReaderScreen({
   price: string;
 }) {
   const approved = phase === "approved" || phase === "returning";
-  const status = phase === "reading" ? "Reading card…" : "Present card";
   const enter = {
     initial: { opacity: 0, transform: move ? "translateY(6px)" : "none" },
     animate: { opacity: 1, transform: "translateY(0px)" },
@@ -445,7 +444,7 @@ function ReaderScreen({
   };
 
   return (
-    <div className="relative isolate h-[7.25rem] overflow-hidden rounded-[14px] bg-[#080808] p-4 text-white shadow-[inset_0_1px_3px_rgb(0_0_0/0.9),0_1px_0_rgb(255_255_255/0.07)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:bg-[linear-gradient(160deg,rgb(255_255_255/0.06),transparent_45%)] after:content-['']">
+    <div className="relative isolate h-[5.25rem] overflow-hidden rounded-[14px] bg-[#080808] p-4 text-white shadow-[inset_0_1px_3px_rgb(0_0_0/0.9),0_1px_0_rgb(255_255_255/0.07)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:bg-[linear-gradient(160deg,rgb(255_255_255/0.06),transparent_45%)] after:content-['']">
       <div aria-live="polite" className="sr-only" role="status">
         {approved
           ? `Approved. Paid ${price} with ${networkNames[card.network]} ending ${card.last4}.`
@@ -473,7 +472,7 @@ function ReaderScreen({
           </motion.div>
         ) : (
           <motion.div
-            className="flex h-full flex-col justify-between"
+            className="flex h-full flex-col justify-center"
             key="price"
             {...enter}
           >
@@ -496,21 +495,6 @@ function ReaderScreen({
                   {note}
                 </span>
               ) : null}
-            </div>
-
-            <div className="flex items-center gap-2 text-[12px] text-white/55">
-              <ContactlessSymbol className="h-3.5 w-3" strokeWidth={2.4} />
-              <AnimatePresence initial={false} mode="popLayout">
-                <motion.span
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  initial={{ opacity: 0 }}
-                  key={status}
-                  transition={{ duration: 0.15 }}
-                >
-                  {status}
-                </motion.span>
-              </AnimatePresence>
             </div>
           </motion.div>
         )}
