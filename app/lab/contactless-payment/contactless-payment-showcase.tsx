@@ -118,7 +118,6 @@ export function ContactlessPaymentShowcase() {
           cadence="/month"
           cards={savedCards}
           className="relative z-[1]"
-          hint="Swipe to switch cards. Tap or drag one up to pay."
           note="Billed monthly"
           plan="Pro plan"
           price="£24"
