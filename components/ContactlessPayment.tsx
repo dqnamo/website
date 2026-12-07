@@ -104,7 +104,7 @@ const LANDING_LIFT = 0.5;
 const LANDING_TILT = 7;
 
 /** How far the front card tips towards the pointer, in degrees. */
-const POINTER_TILT = 9;
+const POINTER_TILT = 7;
 
 /** Milliseconds between the reader's four status lights coming on. */
 const LIGHT_STEP = 150;
@@ -286,16 +286,16 @@ function NetworkMark({
 /* -------------------------------------------------------------------------- */
 
 /**
- * Light on the card: a soft wash from the top left, two bands of sheen that
- * sweep across as the card tips, and a glare that follows the pointer.
+ * Light on the card: a faint band of sheen that drifts across as the card
+ * tips, and a soft glare that follows the pointer.
  */
 function CardSheen({ shine }: { shine?: CardShine }) {
   const centre = useMotionValue(0.5);
   const dark = useMotionValue(0);
   const x = shine?.x ?? centre;
   const y = shine?.y ?? centre;
-  const sweep = useTransform(x, [0, 1], ["-16%", "16%"]);
-  const sweepY = useTransform(y, [0, 1], ["-6%", "6%"]);
+  const sweep = useTransform(x, [0, 1], ["-10%", "10%"]);
+  const sweepY = useTransform(y, [0, 1], ["-4%", "4%"]);
   const glareX = useTransform(x, [0, 1], ["-25%", "25%"]);
   const glareY = useTransform(y, [0, 1], ["-25%", "25%"]);
 
@@ -303,12 +303,12 @@ function CardSheen({ shine }: { shine?: CardShine }) {
     <>
       <motion.span
         aria-hidden="true"
-        className="pointer-events-none absolute -inset-y-1/4 -left-1/2 w-[200%] bg-[linear-gradient(110deg,transparent_24%,rgb(255_255_255/0.07)_29%,transparent_33%,transparent_40%,rgb(255_255_255/0.05)_44%,rgb(255_255_255/0.2)_48.5%,rgb(255_255_255/0.32)_50%,rgb(255_255_255/0.08)_54%,transparent_60%)]"
+        className="pointer-events-none absolute -inset-y-1/4 -left-1/2 w-[200%] bg-[linear-gradient(110deg,transparent_36%,rgb(255_255_255/0.035)_43%,rgb(255_255_255/0.09)_50%,rgb(255_255_255/0.035)_57%,transparent_64%)]"
         style={{ x: sweep, y: sweepY }}
       />
       <motion.span
         aria-hidden="true"
-        className="pointer-events-none absolute -top-1/2 -left-1/2 h-[200%] w-[200%] bg-[radial-gradient(circle_closest-side,rgb(255_255_255/0.4),rgb(255_255_255/0.16)_32%,rgb(255_255_255/0.04)_60%,transparent_80%)]"
+        className="pointer-events-none absolute -top-1/2 -left-1/2 h-[200%] w-[200%] bg-[radial-gradient(circle_closest-side,rgb(255_255_255/0.12),rgb(255_255_255/0.05)_45%,transparent_80%)]"
         style={{ opacity: shine?.glare ?? dark, x: glareX, y: glareY }}
       />
     </>
@@ -346,7 +346,7 @@ export function PaymentCardFace({
         />
         <span
           aria-hidden="true"
-          className="absolute inset-0 -z-10 bg-[radial-gradient(120%_120%_at_0%_0%,rgb(255_255_255/0.14),transparent_60%),linear-gradient(to_bottom,transparent_55%,rgb(0_0_0/0.12))]"
+          className="absolute inset-0 -z-10 bg-[radial-gradient(120%_120%_at_0%_0%,rgb(255_255_255/0.08),transparent_60%),linear-gradient(to_bottom,transparent_60%,rgb(0_0_0/0.08))]"
         />
 
         <div className="flex h-full flex-col justify-between p-[6cqw]">
@@ -804,20 +804,21 @@ function DeckCard({
         tabIndex={isFront ? 0 : -1}
         type="button"
       >
-        {/* Resting shadow, and a softer, wider one when picked up. */}
-        <span
-          aria-hidden="true"
-          className="absolute inset-0 rounded-[inherit] shadow-[0_1px_2px_rgb(0_0_0/0.18),0_4px_10px_-2px_rgb(0_0_0/0.18)]"
-        />
-        <motion.span
-          aria-hidden="true"
-          className="absolute inset-0 rounded-[inherit] shadow-[0_24px_40px_-12px_rgb(0_0_0/0.45),0_10px_16px_-8px_rgb(0_0_0/0.3)]"
-          style={{ opacity: liftShadow }}
-        />
+        {/* Card and shadows tip together, so they never come apart at the edge. */}
         <motion.div
           className="relative rounded-[inherit]"
           style={{ rotateX, rotateY, transformPerspective: 900 }}
         >
+          {/* Resting shadow, and a softer, wider one when picked up. */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-[inherit] shadow-[0_1px_2px_rgb(0_0_0/0.18),0_4px_10px_-2px_rgb(0_0_0/0.18)]"
+          />
+          <motion.span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-[inherit] shadow-[0_24px_40px_-12px_rgb(0_0_0/0.45),0_10px_16px_-8px_rgb(0_0_0/0.3)]"
+            style={{ opacity: liftShadow }}
+          />
           <PaymentCardFace card={card} shine={shine} />
           <motion.span
             animate={{ opacity: Math.min(depth, DECK_VISIBLE) * 0.12 }}
