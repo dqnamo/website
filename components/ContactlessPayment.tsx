@@ -24,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { PikaArrowRightIcon } from "@/components/PikaDockIcons";
 import { getButtonClassName } from "@/components/public/Button";
 import { cn } from "@/helpers/classname-helper";
 
@@ -630,7 +631,7 @@ function ReaderScreen({
             <motion.button
               className={getButtonClassName({
                 className:
-                  "mt-1 px-3 outline-none focus-visible:ring-2 focus-visible:ring-white/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[#080808]",
+                  "mt-1 pr-2.5 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-white/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[#080808]",
                 variant: "primary",
               })}
               onClick={onGetStarted}
@@ -640,6 +641,7 @@ function ReaderScreen({
               variants={thanksVariants}
             >
               Get started
+              <PikaArrowRightIcon aria-hidden="true" size={14} />
             </motion.button>
           </motion.div>
         ) : null}
