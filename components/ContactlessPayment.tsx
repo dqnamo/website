@@ -82,17 +82,17 @@ const DECK_STEP_SCALE = 0.06;
 const DECK_VISIBLE = 3;
 
 /** The front card leans out of the wallet a little under the pointer. */
-const HOVER_POSE = { lift: 0.35, tilt: -4, y: -14 };
+const HOVER_POSE = { lift: 0.35, tilt: 4, y: -14 };
 const REST_POSE = { lift: 0, tilt: 0, y: 0 };
 
 /**
- * On the way to the reader the card swings out and over, like it's in a
- * hand, then is set down at an angle rather than square.
+ * The card glides up to the reader in one smooth move, turning as it goes,
+ * and is held over it at an angle rather than square.
  */
-const FLIGHT_SECONDS = 0.6;
-const SWING_X = -22;
-const SWING_TILT = -14;
-const LANDING_TILT = -7;
+const FLIGHT_SECONDS = 0.7;
+const RETURN_SECONDS = 0.6;
+const LANDING_LIFT = 0.5;
+const LANDING_TILT = 7;
 
 /** Milliseconds between the reader's four status lights coming on. */
 const LIGHT_STEP = 150;
@@ -553,15 +553,15 @@ function DeckCard({
 
   const x = useMotionValue(0);
   const y = useMotionValue(0);
-  /** -1 pressed onto the reader, 0 resting, 1 picked up. */
+  /** 0 resting in the wallet, 1 picked up. */
   const lift = useMotionValue(0);
   /** The card's own lean, on top of the sway from swiping it sideways. */
   const tilt = useMotionValue(0);
   const rotate = useTransform(
     () => tilt.get() + (Math.max(-240, Math.min(240, x.get())) / 240) * 9,
   );
-  const scale = useTransform(lift, [-1, 0, 1], [0.965, 1, 1.045]);
-  const liftShadow = useTransform(lift, [-1, 0, 1], [0, 0.2, 1]);
+  const scale = useTransform(lift, [0, 1], [1, 1.045]);
+  const liftShadow = useTransform(lift, [0, 1], [0.2, 1]);
 
   const handle = (): CardHandle | null =>
     outerRef.current ? { element: outerRef.current, lift, tilt, x, y } : null;
@@ -851,41 +851,35 @@ export function ContactlessPayment({
 
       go("presenting");
 
-      if (move) {
-        const swing = {
-          duration: FLIGHT_SECONDS,
-          ease: [easeOut, easeInOut],
-          times: [0, 0.45, 1],
-        };
+      // Rise, turn and arrive together, in one move. A tap glides off from
+      // still; a flick carries its speed into the same move.
+      const flicked = velocity.x !== 0 || velocity.y !== 0;
+      const glide = (value: MotionValue<number>, to: number, speed = 0) => {
+        if (!move) {
+          value.set(to);
+          return;
+        }
 
-        animate(handle.lift, 1, { duration: 0.2, ease: easeOut });
-        animate(handle.y, dy, {
-          type: "spring",
-          duration: FLIGHT_SECONDS,
-          bounce: 0,
-          velocity: velocity.y,
-        });
-        animate(handle.x, [handle.x.get(), dx + SWING_X, dx], swing);
         animate(
-          handle.tilt,
-          [handle.tilt.get(), SWING_TILT, LANDING_TILT],
-          swing,
+          value,
+          to,
+          flicked
+            ? {
+                type: "spring",
+                duration: FLIGHT_SECONDS,
+                bounce: 0,
+                velocity: speed,
+              }
+            : { duration: FLIGHT_SECONDS, ease: easeInOut },
         );
-      } else {
-        handle.x.set(dx);
-        handle.y.set(dy);
-        handle.tilt.set(LANDING_TILT);
-      }
+      };
 
-      await wait(move ? FLIGHT_SECONDS * 1000 - 80 : 120);
+      glide(handle.x, dx, velocity.x);
+      glide(handle.y, dy, velocity.y);
+      glide(handle.tilt, LANDING_TILT);
+      glide(handle.lift, LANDING_LIFT);
 
-      // Touch down on the reader, then ease back to rest on it.
-      if (move) {
-        await animate(handle.lift, -1, { duration: 0.14, ease: easeOut });
-        animate(handle.lift, 0, { duration: 0.28, ease: easeOut });
-      } else {
-        handle.lift.set(0);
-      }
+      await wait(move ? FLIGHT_SECONDS * 1000 : 120);
 
       if (!mountedRef.current) {
         return;
@@ -918,21 +912,18 @@ export function ContactlessPayment({
 
       go("returning");
 
-      const back = move
-        ? { type: "spring" as const, duration: 0.55, bounce: 0.14 }
+      // And back the same way: one smooth move, turning square as it goes.
+      const home = move
+        ? { duration: RETURN_SECONDS, ease: easeInOut }
         : { duration: 0 };
 
-      animate(handle.lift, 1, { duration: move ? 0.16 : 0, ease: easeOut });
-      animate(handle.x, 0, back);
-      animate(handle.y, 0, back);
-      animate(handle.tilt, 0, back);
+      animate(handle.x, 0, home);
+      animate(handle.y, 0, home);
+      animate(handle.tilt, 0, home);
+      animate(handle.lift, 0, home);
 
-      // Settle into the wallet as the spring lands, without waiting out its tail.
-      await wait(move ? 380 : 0);
-      animate(handle.lift, 0, { duration: move ? 0.24 : 0, ease: easeOut });
+      await wait(move ? RETURN_SECONDS * 1000 : 0);
       setLit(0);
-
-      await wait(move ? 200 : 0);
 
       if (mountedRef.current) {
         go("idle");

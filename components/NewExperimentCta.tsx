@@ -543,7 +543,7 @@ function ContactlessPaymentPreview({
 
       <div
         className={cn(
-          "absolute inset-x-0 top-24 mx-auto w-[76px] drop-shadow-[0_6px_8px_rgb(0_0_0/0.25)] transition-transform duration-300 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-[66px] [@media(hover:hover)_and_(pointer:fine)]:group-hover:-rotate-6 motion-reduce:[@media(hover:hover)_and_(pointer:fine)]:group-hover:translate-y-0 motion-reduce:[@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-0",
+          "absolute inset-x-0 top-24 mx-auto w-[76px] drop-shadow-[0_6px_8px_rgb(0_0_0/0.25)] transition-transform duration-300 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-[66px] [@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-6 motion-reduce:[@media(hover:hover)_and_(pointer:fine)]:group-hover:translate-y-0 motion-reduce:[@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-0",
           featured && "top-[7.5rem]",
         )}
       >
