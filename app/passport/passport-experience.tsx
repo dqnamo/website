@@ -375,12 +375,6 @@ export function PassportExperience({ className }: { className?: string }) {
             </svg>
             <span className="sr-only">Goodspeed</span>
           </a>
-          <span className="font-mono text-[#8f988f] text-[9px] tracking-[0.12em]">
-            [DESIGN & DEVELOPMENT]
-          </span>
-          <span className="ml-auto font-mono text-[#3f4a42] text-[9px] tracking-[0.12em]">
-            VOL. 01
-          </span>
         </header>
 
         {phase !== "cover" ? (

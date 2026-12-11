@@ -2,7 +2,6 @@
 // textures: the cloth cover and its foil, the two pages you see when it's open, and the stamps.
 
 import {
-  G_WIDTH,
   WORDMARK_HEIGHT,
   WORDMARK_PATH,
   WORDMARK_WIDTH,
@@ -18,7 +17,7 @@ const TEX_H = Math.round(TEX_W / PAGE_ASPECT);
 export const COVER_COLOR = "#425a4a";
 const INK = "#242f28";
 // The emblem's centre on the cover, in texture coordinates (y counts up from the bottom).
-export const EMBLEM_UV: [number, number] = [0.5, 1 - 620 / TEX_H];
+export const EMBLEM_UV: [number, number] = [0.5, 1 - 760 / TEX_H];
 export const COVER_ASPECT = TEX_H / TEX_W;
 const PAPER = "#d9e6dd";
 const PAPER_INK = "#2d4a3e";
@@ -179,24 +178,17 @@ function arcText(
 
 const wordmark = () => new Path2D(WORDMARK_PATH);
 
-// The goodspeed wordmark (or just its "g") at a given height, centred on (cx, cy).
+// The goodspeed wordmark at a given height, centred on (cx, cy).
 function drawWordmark(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   height: number,
-  only: "wordmark" | "g" = "wordmark",
 ) {
-  const width = only === "g" ? G_WIDTH : WORDMARK_WIDTH;
   const scale = height / WORDMARK_HEIGHT;
   ctx.save();
-  ctx.translate(cx - (width * scale) / 2, cy - height / 2);
+  ctx.translate(cx - (WORDMARK_WIDTH * scale) / 2, cy - height / 2);
   ctx.scale(scale, scale);
-  if (only === "g") {
-    ctx.beginPath();
-    ctx.rect(0, 0, G_WIDTH, WORDMARK_HEIGHT);
-    ctx.clip();
-  }
   ctx.fill(wordmark());
   ctx.restore();
 }
@@ -307,21 +299,16 @@ function securityPaper(
 // for the roughness and metalness, and once pressed in for the bump.
 function coverFoil(ctx: CanvasRenderingContext2D, fonts: Fonts, ink: string) {
   const w = TEX_W;
-  const margin = 78;
   ctx.save();
   ctx.fillStyle = ink;
   ctx.strokeStyle = ink;
-
-  // The ruled band across the top, as on the design.
-  ctx.fillRect(margin, 104, w - margin * 2, 3);
-  ctx.fillRect(margin, 232, w - margin * 2, 3);
-  ctx.font = `400 30px ${fonts.mono}`;
   ctx.textBaseline = "middle";
-  spacedText(ctx, "[DESIGN & DEVELOPMENT]", margin + 4, 170, 2.5);
-  spacedText(ctx, "VOL. 01", w - margin - 4, 170, 2.5, "right");
+  const cx = w / 2;
+
+  ctx.font = `300 78px ${fonts.sans}`;
+  spacedText(ctx, "PASSPORT", cx, 400, 16, "center");
 
   // The emblem: a dial, and a curve with its handles out, as a drawing tool would show it.
-  const cx = w / 2;
   const cy = (1 - EMBLEM_UV[1]) * TEX_H;
   const R = 178;
   ctx.lineCap = "round";
@@ -343,11 +330,31 @@ function coverFoil(ctx: CanvasRenderingContext2D, fonts: Fonts, ink: string) {
     ctx.lineTo(cx + Math.cos(a) * (R - 6), cy + Math.sin(a) * (R - 6));
     ctx.stroke();
   }
-  // Goodspeed's "g" in the middle of the dial, like a seal.
-  drawWordmark(ctx, cx, cy + 6, R * 1.12, "g");
-
-  ctx.font = `300 78px ${fonts.sans}`;
-  spacedText(ctx, "PASSPORT", cx, 958, 16, "center");
+  const s = R * 0.92;
+  const p0 = [cx - 0.6 * s, cy + 0.42 * s];
+  const p1 = [cx + 0.08 * s, cy + 0.42 * s];
+  const p2 = [cx - 0.08 * s, cy - 0.42 * s];
+  const p3 = [cx + 0.6 * s, cy - 0.42 * s];
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(p0[0], p0[1]);
+  ctx.lineTo(p1[0], p1[1]);
+  ctx.moveTo(p3[0], p3[1]);
+  ctx.lineTo(p2[0], p2[1]);
+  ctx.stroke();
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(p0[0], p0[1]);
+  ctx.bezierCurveTo(p1[0], p1[1], p2[0], p2[1], p3[0], p3[1]);
+  ctx.stroke();
+  for (const [x, y] of [p1, p2]) {
+    ctx.beginPath();
+    ctx.arc(x, y, 11, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const [x, y] of [p0, p3]) {
+    ctx.fillRect(x - 13, y - 13, 26, 26);
+  }
 
   drawWordmark(ctx, cx, 1212, 116);
 
