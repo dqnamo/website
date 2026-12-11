@@ -7,12 +7,14 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { QUESTIONS } from "./questions";
 import {
+  COVER_ASPECT,
   drawCloth,
   drawCover,
   drawDataPage,
   drawPageEdges,
   drawStamp,
   drawVisaPage,
+  EMBLEM_UV,
   loadFonts,
   NAVY,
   PAGE_ASPECT,
@@ -203,6 +205,42 @@ float inkNoise(vec2 p) {
   return { material, uniforms };
 }
 
+// Holographic foil. Where the cover's foil is, colour rings out from the emblem like a
+// diffraction foil, and the rings slide as the passport turns, since their phase follows the
+// surface's angle to the camera. A fine glitter on top: each grain flashes at its own angle.
+function makeHolographic(material: THREE.MeshStandardMaterial) {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+float holoHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 holoSpectrum(float t) { return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67))); }`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `{
+  float foil = texture2D(roughnessMap, vRoughnessMapUv).r;
+  if (foil > 0.004) {
+    vec2 uv = vRoughnessMapUv;
+    vec3 viewDir = normalize(vViewPosition);
+    vec3 n = normalize(normal);
+    float rings = length((uv - vec2(${EMBLEM_UV[0].toFixed(4)}, ${EMBLEM_UV[1].toFixed(4)})) * vec2(1.0, ${COVER_ASPECT.toFixed(4)}));
+    float angle = dot(n.xy, vec2(2.8, 2.1)) + dot(viewDir.xy, vec2(1.6, 1.2));
+    vec3 spectrum = holoSpectrum(rings * 3.6 + uv.y * 0.9 + angle * 1.2);
+    float glint = smoothstep(0.9, 1.0, fract(holoHash(floor(uv * vec2(230.0, 327.0))) * 9.0 + angle * 1.7));
+    float band = exp(-pow((uv.x + uv.y * 0.6 - 0.8 + angle * 0.45) * 3.2, 2.0));
+    float facing = clamp(dot(n, viewDir), 0.0, 1.0);
+    vec3 sheen = mix(vec3(0.9), spectrum, 0.86) * (0.5 + 0.55 * facing) + band * 0.55 + glint * 1.1;
+    outgoingLight = mix(outgoingLight, outgoingLight * 0.3 + sheen * 0.85, foil);
+  }
+}
+#include <opaque_fragment>`,
+      );
+  };
+  material.customProgramCacheKey = () => "passport-holo";
+}
+
 // A soft thump for the stamp, made on the spot so there's no file to load.
 function thump(context: AudioContext | null) {
   if (!context) return;
@@ -338,6 +376,7 @@ export async function createPassportScene(
     roughness: 1,
     roughnessMap: coverSurface,
   });
+  makeHolographic(coverMaterial);
   const clothTexture = texture(drawCloth(), true, true);
   const clothMaterial = new THREE.MeshStandardMaterial({
     bumpMap: clothTexture,
@@ -411,7 +450,6 @@ export async function createPassportScene(
   let anchor: HTMLElement | null = null;
   let placed = false;
   const pointer = { x: 0, y: 0, active: false };
-  const hasHover = window.matchMedia("(hover: hover)").matches;
   const reducedMotion = window.matchMedia(
     "(prefers-reduced-motion: reduce)",
   ).matches;
@@ -571,14 +609,13 @@ export async function createPassportScene(
     // Lean towards the pointer, or drift gently when there isn't one.
     const opened = pose.open.target > 0.5;
     const lean = reducedMotion ? 0 : opened ? 0.07 : 0.32;
-    if (hasHover && pointer.active) {
+    // Only a real mouse leans it; touches never send mouse moves.
+    if (pointer.active) {
       pose.ry.target = pointer.x * lean;
       pose.rx.target = pointer.y * lean * 0.75;
     } else {
-      pose.ry.target = reducedMotion ? 0 : Math.sin(now * 0.7) * lean * 0.45;
-      pose.rx.target = reducedMotion
-        ? 0
-        : Math.sin(now * 0.9 + 1) * lean * 0.22;
+      pose.ry.target = reducedMotion ? 0 : Math.sin(now * 0.7) * lean * 0.6;
+      pose.rx.target = reducedMotion ? 0 : Math.sin(now * 0.9 + 1) * lean * 0.3;
     }
 
     // Small fixed steps keep the springs steady whatever the frame rate.

@@ -9,6 +9,9 @@ const TEX_W = 1024;
 const TEX_H = Math.round(TEX_W / PAGE_ASPECT);
 
 export const NAVY = "#1c2640";
+// The emblem's centre on the cover, in texture coordinates (y counts up from the bottom).
+export const EMBLEM_UV: [number, number] = [0.5, 1 - 620 / TEX_H];
+export const COVER_ASPECT = TEX_H / TEX_W;
 const PAPER = "#d9e6dd";
 const PAPER_INK = "#2d4a3e";
 const FOIL = "#f1eee6";
@@ -276,7 +279,7 @@ function coverFoil(ctx: CanvasRenderingContext2D, fonts: Fonts, ink: string) {
 
   // The emblem: a dial, and a curve with its handles out, as a drawing tool would show it.
   const cx = w / 2;
-  const cy = 620;
+  const cy = (1 - EMBLEM_UV[1]) * TEX_H;
   const R = 178;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -381,11 +384,12 @@ export function drawCover(fonts: Fonts) {
   cloth(color.ctx, TEX_W, TEX_H, 11, 1);
   coverFoil(color.ctx, fonts, FOIL);
 
-  // Green is roughness and blue is metalness, the channels three.js reads them from.
+  // Green is roughness and blue is metalness, the channels three.js reads them from. Red is
+  // free, so it marks where the foil is, for the holographic shader.
   const surface = makeCanvas(TEX_W, TEX_H);
   surface.ctx.fillStyle = "rgb(0 205 0)";
   surface.ctx.fillRect(0, 0, TEX_W, TEX_H);
-  coverFoil(surface.ctx, fonts, "rgb(0 64 60)");
+  coverFoil(surface.ctx, fonts, "rgb(255 64 60)");
 
   const bump = makeCanvas(TEX_W, TEX_H);
   bump.ctx.fillStyle = "rgb(150 150 150)";
