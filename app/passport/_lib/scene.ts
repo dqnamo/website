@@ -277,9 +277,14 @@ function thump(context: AudioContext | null) {
 // ── The scene ────────────────────────────────────────────────────────────────────────────────
 
 export type PassportScene = {
-  /** The element whose box the passport should fill. */
+  /**
+   * The element whose box the passport should fill. A box wider than it is tall frames both
+   * pages of the open passport; otherwise it frames the book, or its right-hand page.
+   */
   setAnchor(element: HTMLElement | null): void;
   setOpen(open: boolean): void;
+  /** Lifts the passport a little towards you, for when the pointer is over it. */
+  setHover(hovered: boolean): void;
   /** Flies in, opens, and slams down the stamp for one question. Resolves once it has landed. */
   awardStamp(index: number): Promise<void>;
   /** A little "no" shake. */
@@ -452,9 +457,11 @@ export async function createPassportScene(
     ry: new Spring(0, 70, 13),
     open: new Spring(0, 52, 12.5),
     press: new Spring(0, 420, 16),
+    hover: new Spring(0, 170, 19),
   };
 
   let anchor: HTMLElement | null = null;
+  let hoverGrowth = 0.05;
   let placed = false;
   const pointer = { x: 0, y: 0, active: false };
   const reducedMotion = window.matchMedia(
@@ -505,13 +512,19 @@ export async function createPassportScene(
     const viewH = canvas.clientHeight;
     if (rect.width < 1 || rect.height < 1 || !viewH) return null;
     const perPixel = VISIBLE_H / viewH;
+    // Both pages side by side are centred on the spine, half a page left of the book's middle.
+    const spread = rect.width > rect.height;
     const scale = Math.min(
-      (rect.width * perPixel) / W,
+      (rect.width * perPixel) / (spread ? W * 2 : W),
       (rect.height * perPixel) / H,
     );
     return {
       scale,
-      x: (rect.left + rect.width / 2 - viewW / 2) * perPixel,
+      // A small passport needs to grow more before you notice it has.
+      small: rect.height < 160,
+      x:
+        (rect.left + rect.width / 2 - viewW / 2) * perPixel +
+        (spread ? (W / 2) * scale : 0),
       y: -(rect.top + rect.height / 2 - viewH / 2) * perPixel,
     };
   };
@@ -611,6 +624,7 @@ export async function createPassportScene(
       pose.x.target = target.x;
       pose.y.target = target.y;
       pose.scale.target = target.scale;
+      hoverGrowth = target.small ? 0.16 : 0.05;
     }
 
     // Lean towards the pointer, or drift gently when there isn't one.
@@ -643,11 +657,14 @@ export async function createPassportScene(
       }
     }
 
-    const scale = pose.scale.value;
+    // Hovered, it grows and lifts off the page behind it, so its shadow spreads.
+    const lift = pose.hover.value;
+    const scale = pose.scale.value * (1 + hoverGrowth * lift);
+    const restZ = -pose.press.value * 0.09 * scale;
     book.position.set(
       pose.x.value + shakeX * scale,
       pose.y.value,
-      -pose.press.value * 0.09 * scale,
+      restZ + lift * 0.14 * scale,
     );
     book.scale.setScalar(scale);
     book.rotation.set(
@@ -677,7 +694,7 @@ export async function createPassportScene(
     shadowCamera.near = 0.5;
     shadowCamera.far = 20;
     shadowCamera.updateProjectionMatrix();
-    shadowCatcher.position.z = book.position.z - (BOOK_T / 2 + 0.16) * scale;
+    shadowCatcher.position.z = restZ - (BOOK_T / 2 + 0.16) * scale;
 
     renderer.render(scene, camera);
   };
@@ -689,6 +706,9 @@ export async function createPassportScene(
     },
     setOpen(open) {
       pose.open.target = open ? 1 : 0;
+    },
+    setHover(hovered) {
+      pose.hover.target = hovered ? 1 : 0;
     },
     async awardStamp(index) {
       await wait(0.38);

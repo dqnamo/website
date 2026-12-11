@@ -12,7 +12,7 @@ import {
   TimerIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/helpers/classname-helper";
@@ -30,13 +30,22 @@ const STEP_ICONS: Record<StampIcon, Icon> = {
   timer: TimerIcon,
 };
 
-// Where the passport sits in each phase. The scene fits the book inside this box.
-const ANCHOR_CLASS: Record<Phase, string> = {
-  cover: "inset-x-8 top-[4%] bottom-[19%]",
-  question: "right-5 bottom-[22px] h-[90px] w-[64px]",
-  stamp: "inset-x-6 top-[76px] bottom-[104px]",
-  done: "inset-x-6 top-[88px] bottom-[104px]",
+// Where the passport sits in each phase. Inside this frame, the anchor takes the passport's own
+// shape at the largest size that fits, and the scene springs the book into the anchor.
+const FRAME_CLASS: Record<Phase, string> = {
+  cover: "absolute inset-x-8 top-[4%] bottom-[19%]",
+  question: "absolute right-5 bottom-[22px] h-[90px] w-[64px]",
+  stamp: "absolute inset-x-6 top-[76px] bottom-[104px]",
+  done: "absolute inset-x-6 top-[88px] bottom-[104px]",
 };
+
+// Opened to look at, over everything. On wider screens the anchor goes landscape, so the scene
+// frames both pages.
+const VIEW_FRAME_CLASS = "fixed inset-x-5 top-[104px] bottom-[108px]";
+
+const ANCHOR_CLASS = "aspect-[88/125] w-[min(100cqw,calc(100cqh*0.704))]";
+const SPREAD_ANCHOR_CLASS =
+  "md:aspect-[176/125] md:w-[min(100cqw,calc(100cqh*1.408))]";
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -184,7 +193,7 @@ function Checkbox({
 
 export function PassportExperience() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const anchorRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<HTMLElement | null>(null);
   const sceneRef = useRef<PassportScene | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -192,6 +201,8 @@ export function PassportExperience() {
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [landed, setLanded] = useState(false);
+  const [viewing, setViewing] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const [results, setResults] = useState<Array<boolean | null>>(() =>
     QUESTIONS.map(() => null),
   );
@@ -200,6 +211,14 @@ export function PassportExperience() {
   const isLast = index === QUESTIONS.length - 1;
   const answeredWrong = picked !== null && picked !== question.answer;
   const stampCount = results.filter(Boolean).length;
+  // You can pick the passport up on the cover and while answering, not mid-stamp.
+  const canView = ready && (phase === "cover" || phase === "question");
+
+  // The anchor changes element between phases, so hand each new one to the scene.
+  const setAnchor = useCallback((element: HTMLElement | null) => {
+    anchorRef.current = element;
+    if (element) sceneRef.current?.setAnchor(element);
+  }, []);
 
   // three.js only loads once the page is up, and only in the browser.
   useEffect(() => {
@@ -256,6 +275,31 @@ export function PassportExperience() {
     setPicked(null);
     setPhase("question");
   }, []);
+
+  useEffect(() => {
+    sceneRef.current?.setHover(hovered && canView && !viewing);
+  }, [hovered, canView, viewing]);
+
+  const openPassport = () => {
+    setHovered(false);
+    setViewing(true);
+    sceneRef.current?.setOpen(true);
+  };
+
+  const closePassport = useCallback(() => {
+    setHovered(false);
+    setViewing(false);
+    sceneRef.current?.setOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!viewing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closePassport();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [viewing, closePassport]);
 
   const choose = (option: number) => {
     if (picked !== null) return;
@@ -330,16 +374,45 @@ export function PassportExperience() {
         ) : null}
 
         <div className="relative min-h-0 flex-1">
+          {/* Container queries make the frame a layer of its own, so it's raised as a whole,
+              above the question text, or that would catch taps on the corner passport. */}
           <div
-            aria-hidden="true"
-            className={cn("pointer-events-none absolute", ANCHOR_CLASS[phase])}
-            ref={anchorRef}
-          />
+            className={cn(
+              "pointer-events-none z-20 flex items-center justify-center [container-type:size]",
+              viewing ? VIEW_FRAME_CLASS : FRAME_CLASS[phase],
+            )}
+          >
+            {canView ? (
+              // The passport itself is the button: the scene draws it right behind this box.
+              <button
+                aria-label={
+                  viewing ? "Close your passport" : "Open your passport"
+                }
+                className={cn(
+                  "pointer-events-auto cursor-pointer rounded-[6%] outline-none focus-visible:ring-2 focus-visible:ring-[#1c2640] focus-visible:ring-offset-4 focus-visible:ring-offset-[#efebe4]",
+                  ANCHOR_CLASS,
+                  viewing && SPREAD_ANCHOR_CLASS,
+                )}
+                onClick={viewing ? closePassport : openPassport}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === "mouse") setHovered(true);
+                }}
+                onPointerLeave={() => setHovered(false)}
+                ref={setAnchor}
+                type="button"
+              />
+            ) : (
+              <div
+                aria-hidden="true"
+                className={ANCHOR_CLASS}
+                ref={setAnchor}
+              />
+            )}
+          </div>
 
-          {phase === "cover" ? (
+          {phase === "cover" && !viewing ? (
             <button
-              aria-label="Open the passport and start the quiz"
-              className="group absolute inset-0 z-20 flex cursor-pointer items-end justify-center pb-[9%] outline-none"
+              className="group absolute inset-x-0 bottom-[9%] z-20 mx-auto flex w-fit cursor-pointer items-center justify-center px-4 py-3 outline-none"
               onClick={start}
               type="button"
             >
@@ -496,6 +569,67 @@ export function PassportExperience() {
           ) : null}
         </div>
       </div>
+
+      {/* Looking at the passport: the quiz blurs away behind it, and any tap outside closes it. */}
+      <AnimatePresence>
+        {viewing ? (
+          <motion.button
+            animate={{ opacity: 1 }}
+            aria-label="Close your passport"
+            className="fixed inset-0 z-[5] cursor-default bg-[#efebe4]/75 backdrop-blur-md"
+            exit={{ opacity: 0 }}
+            initial={{ opacity: 0 }}
+            key="backdrop"
+            onClick={closePassport}
+            tabIndex={-1}
+            transition={{ duration: 0.3 }}
+            type="button"
+          />
+        ) : null}
+      </AnimatePresence>
+      {viewing ? (
+        <div className="pointer-events-none fixed inset-0 z-20 mx-auto flex max-w-[520px] flex-col justify-between px-5 pt-5 pb-9">
+          <motion.div
+            {...enter}
+            className="pointer-events-auto flex items-start justify-between gap-4"
+          >
+            <div>
+              <h2 className="font-light text-[22px] leading-tight">
+                Your passport
+              </h2>
+              <p className="mt-2 font-mono text-[#8d877d] text-[11px] uppercase tracking-[0.14em]">
+                {stampCount === 0
+                  ? "No stamps yet"
+                  : `${stampCount} of ${QUESTIONS.length} stamps`}
+              </p>
+            </div>
+            <button
+              aria-label="Close your passport"
+              className="grid size-9 cursor-pointer place-items-center rounded-full border border-[#d6d0c6] bg-[#efebe4] text-[#4a463f] outline-none transition-[color,transform] duration-150 hover:text-[#1f1d1a] focus-visible:ring-2 focus-visible:ring-[#1c2640] active:scale-[0.95]"
+              onClick={closePassport}
+              type="button"
+            >
+              <XIcon size={15} />
+            </button>
+          </motion.div>
+          <div className="pointer-events-auto flex justify-center">
+            {phase === "cover" ? (
+              <PrimaryButton
+                onClick={() => {
+                  closePassport();
+                  start();
+                }}
+              >
+                Start the quiz
+              </PrimaryButton>
+            ) : (
+              <PrimaryButton onClick={closePassport}>
+                Back to the question
+              </PrimaryButton>
+            )}
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }
