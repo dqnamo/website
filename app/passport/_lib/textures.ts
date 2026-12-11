@@ -17,7 +17,7 @@ const TEX_H = Math.round(TEX_W / PAGE_ASPECT);
 export const COVER_COLOR = "#425a4a";
 const INK = "#242f28";
 // The emblem's centre on the cover, in texture coordinates (y counts up from the bottom).
-export const EMBLEM_UV: [number, number] = [0.5, 1 - 760 / TEX_H];
+export const EMBLEM_UV: [number, number] = [0.5, 1 - 684 / TEX_H];
 export const COVER_ASPECT = TEX_H / TEX_W;
 const PAPER = "#d9e6dd";
 const PAPER_INK = "#2d4a3e";
@@ -305,8 +305,10 @@ function coverFoil(ctx: CanvasRenderingContext2D, fonts: Fonts, ink: string) {
   ctx.textBaseline = "middle";
   const cx = w / 2;
 
+  // PASSPORT, the emblem and the wordmark stand on the centre line with the same gap between
+  // each, the emblem just above the middle; the chip sits apart at the foot.
   ctx.font = `300 78px ${fonts.sans}`;
-  spacedText(ctx, "PASSPORT", cx, 400, 16, "center");
+  spacedText(ctx, "PASSPORT", cx, 348, 16, "center");
 
   // The emblem: a dial, and a curve with its handles out, as a drawing tool would show it.
   const cy = (1 - EMBLEM_UV[1]) * TEX_H;
@@ -356,10 +358,10 @@ function coverFoil(ctx: CanvasRenderingContext2D, fonts: Fonts, ink: string) {
     ctx.fillRect(x - 13, y - 13, 26, 26);
   }
 
-  drawWordmark(ctx, cx, 1212, 116);
+  drawWordmark(ctx, cx, 1038, 92);
 
   // The chip symbol at the foot, like an e-passport's.
-  const chipY = 1356;
+  const chipY = 1352;
   ctx.lineWidth = 3.5;
   roundedRect(ctx, cx - 38, chipY - 22, 76, 44, 4);
   ctx.stroke();

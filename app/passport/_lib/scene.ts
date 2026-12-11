@@ -26,17 +26,21 @@ import {
 const W = 0.88;
 const H = W / PAGE_ASPECT;
 const CORNER = 0.045;
-const COVER_T = 0.012;
-const PAGES_T = 0.034;
+const COVER_T = 0.014;
+const PAGES_T = 0.038;
+// The covers' edges are rounded over, so they catch the light.
+const COVER_BEVEL = 0.0045;
 const BOOK_T = COVER_T * 2 + PAGES_T;
 const BACK_Z = -BOOK_T / 2;
 const PAGES_Z = BACK_Z + COVER_T;
 const PAGE_TOP = PAGES_Z + PAGES_T;
 const HINGE_Z = PAGE_TOP + 0.001;
-// The pages sit a little in from the spine and the other three edges.
+// The pages sit a little in from the spine, and only just inside the other three edges, so their
+// edges show between the covers when the book turns.
 const GUTTER = 0.01;
-const PAGE_W = W - GUTTER - 0.007;
-const PAGE_H = H - 0.016;
+const PAGE_W = W - GUTTER - 0.002;
+const PAGE_H = H - 0.008;
+const PAGE_CORNER = CORNER - 0.004;
 const PAGE_X = -W / 2 + GUTTER + PAGE_W / 2;
 
 // Fully open, the cover rests just short of flat, as a real one does.
@@ -52,10 +56,10 @@ const STAMP_SLOTS: Array<[number, number, number]> = [
 ];
 const STAMP_SIZE = 0.4;
 
-// The camera sits straight in front of the page with a long-ish lens, so the book keeps its
-// proportions wherever it is on screen but still shows its depth when it tilts.
-const FOV = 28;
-const CAMERA_Z = 12;
+// The camera sits straight in front of the page, close enough that the book's depth shows as it
+// turns, but not so close that it distorts at the edges of the screen.
+const FOV = 38;
+const CAMERA_Z = 8.5;
 const VISIBLE_H = 2 * CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 
 // ── Springs ──────────────────────────────────────────────────────────────────────────────────
@@ -104,26 +108,36 @@ function slab(
     back: THREE.Material;
     edge: THREE.Material;
   },
+  bevel = 0,
 ) {
-  const x = -w / 2;
-  const y = -h / 2;
+  // A bevel pushes the edges out and the faces apart, so start that much smaller.
+  const iw = w - bevel * 2;
+  const ih = h - bevel * 2;
+  const r = radius - bevel;
+  const x = -iw / 2;
+  const y = -ih / 2;
   const shape = new THREE.Shape();
-  shape.moveTo(x + radius, y);
-  shape.lineTo(x + w - radius, y);
-  shape.absarc(x + w - radius, y + radius, radius, -Math.PI / 2, 0, false);
-  shape.lineTo(x + w, y + h - radius);
-  shape.absarc(x + w - radius, y + h - radius, radius, 0, Math.PI / 2, false);
-  shape.lineTo(x + radius, y + h);
-  shape.absarc(x + radius, y + h - radius, radius, Math.PI / 2, Math.PI, false);
-  shape.lineTo(x, y + radius);
-  shape.absarc(x + radius, y + radius, radius, Math.PI, Math.PI * 1.5, false);
+  shape.moveTo(x + r, y);
+  shape.lineTo(x + iw - r, y);
+  shape.absarc(x + iw - r, y + r, r, -Math.PI / 2, 0, false);
+  shape.lineTo(x + iw, y + ih - r);
+  shape.absarc(x + iw - r, y + ih - r, r, 0, Math.PI / 2, false);
+  shape.lineTo(x + r, y + ih);
+  shape.absarc(x + r, y + ih - r, r, Math.PI / 2, Math.PI, false);
+  shape.lineTo(x, y + r);
+  shape.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5, false);
 
   const geometry = new THREE.ExtrudeGeometry(shape, {
-    bevelEnabled: false,
+    bevelEnabled: bevel > 0,
+    bevelSegments: 4,
+    bevelSize: bevel,
+    bevelThickness: bevel,
     curveSegments: 10,
-    depth,
+    depth: depth - bevel * 2,
   });
-  // Extrusion puts both lids in one group, the back's triangles first.
+  geometry.translate(0, 0, bevel);
+  // Extrusion puts both lids in one group, the back's triangles first. The bevel goes in with
+  // the sides.
   const [lids, sides] = geometry.groups;
   const half = lids.count / 2;
   const position = geometry.getAttribute("position");
@@ -131,8 +145,8 @@ function slab(
   for (let i = 0; i < position.count; i += 1) {
     const px = position.getX(i);
     const py = position.getY(i);
-    const u = (px - x) / w;
-    const v = (py - y) / h;
+    const u = (px - x) / iw;
+    const v = (py - y) / ih;
     if (i < lids.start + half) uv.setXY(i, 1 - u, v);
     else if (i < lids.start + lids.count) uv.setXY(i, u, v);
     else uv.setXY(i, (px + py) * 6, position.getZ(i) / depth);
@@ -334,9 +348,9 @@ export async function createPassportScene(
   const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 40);
   camera.position.set(0, 0, CAMERA_Z);
 
-  const hemisphere = new THREE.HemisphereLight(0xfffaf0, 0xd8cfc0, 0.42);
+  const hemisphere = new THREE.HemisphereLight(0xfffaf0, 0xd8cfc0, 0.34);
   scene.add(hemisphere);
-  const key = new THREE.DirectionalLight(0xfff6ea, 0.95);
+  const key = new THREE.DirectionalLight(0xfff6ea, 0.7);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
   key.shadow.radius = 18;
@@ -348,6 +362,16 @@ export async function createPassportScene(
   const rake = new THREE.DirectionalLight(0xfff1e0, 0.5);
   rake.position.set(-5, 1.6, 1.3);
   scene.add(rake);
+  // A lamp just above and to the left of the book, close enough that its light falls off across
+  // the cover: brighter at the top left, dimmer towards the bottom right, as a real object is.
+  const lamp = new THREE.PointLight(0xfff4e6, 0, 0, 2);
+  const lampOffset = new THREE.Vector3(-0.55, 0.85, 1.05);
+  scene.add(lamp);
+  // A dim light from the right, almost side-on, for the edges of the pages: it barely reaches
+  // the cover, which turns away from it, but lights the fore-edge that turns towards you.
+  const edgeLight = new THREE.DirectionalLight(0xfff6ea, 0.7);
+  edgeLight.position.set(6, 0.6, 0.6);
+  scene.add(edgeLight);
 
   // An invisible wall behind the book that only shows the shadow, over the page's own background.
   const shadowCatcher = new THREE.Mesh(
@@ -376,7 +400,10 @@ export async function createPassportScene(
 
   const coverArt = drawCover(fonts);
   const coverSurface = texture(coverArt.surface, false);
-  const coverMaterial = new THREE.MeshStandardMaterial({
+  // A thin clear coat over the leather, so a soft highlight slides across it as it turns.
+  const coverMaterial = new THREE.MeshPhysicalMaterial({
+    clearcoat: 0.32,
+    clearcoatRoughness: 0.42,
     bumpMap: texture(coverArt.bump, false),
     bumpScale: 1,
     map: texture(coverArt.color, true),
@@ -419,15 +446,18 @@ export async function createPassportScene(
   const book = new THREE.Group();
   scene.add(book);
 
-  const backCover = slab(W, H, CORNER, COVER_T, {
-    back: clothMaterial,
-    edge: edgeMaterial,
-    front: clothMaterial,
-  });
+  const backCover = slab(
+    W,
+    H,
+    CORNER,
+    COVER_T,
+    { back: clothMaterial, edge: edgeMaterial, front: clothMaterial },
+    COVER_BEVEL,
+  );
   backCover.position.z = BACK_Z;
   book.add(backCover);
 
-  const pages = slab(PAGE_W, PAGE_H, 0.035, PAGES_T, {
+  const pages = slab(PAGE_W, PAGE_H, PAGE_CORNER, PAGES_T, {
     back: visaMaterial,
     edge: pageEdgeMaterial,
     front: visaMaterial,
@@ -439,11 +469,14 @@ export async function createPassportScene(
   const hinge = new THREE.Group();
   hinge.position.set(-W / 2, 0, HINGE_Z);
   book.add(hinge);
-  const frontCover = slab(W, H, CORNER, COVER_T, {
-    back: dataMaterial,
-    edge: edgeMaterial,
-    front: coverMaterial,
-  });
+  const frontCover = slab(
+    W,
+    H,
+    CORNER,
+    COVER_T,
+    { back: dataMaterial, edge: edgeMaterial, front: coverMaterial },
+    COVER_BEVEL,
+  );
   frontCover.position.x = W / 2;
   hinge.add(frontCover);
 
@@ -629,14 +662,17 @@ export async function createPassportScene(
 
     // Lean towards the pointer, or drift gently when there isn't one.
     const opened = pose.open.target > 0.5;
-    const lean = reducedMotion ? 0 : opened ? 0.07 : 0.32;
+    const lean = reducedMotion ? 0 : opened ? 0.07 : 0.28;
+    // At rest it's turned a little, so you see its thickness and the edges of its pages.
+    const restY = reducedMotion || opened ? 0 : -0.3;
+    const restX = reducedMotion ? 0 : opened ? -0.04 : -0.1;
     // Only a real mouse leans it; touches never send mouse moves.
     if (pointer.active) {
-      pose.ry.target = pointer.x * lean;
-      pose.rx.target = pointer.y * lean * 0.75;
+      pose.ry.target = restY + pointer.x * lean;
+      pose.rx.target = restX + pointer.y * lean * 0.75;
     } else {
-      pose.ry.target = reducedMotion ? 0 : Math.sin(now * 0.7) * lean * 0.6;
-      pose.rx.target = reducedMotion ? 0 : Math.sin(now * 0.9 + 1) * lean * 0.3;
+      pose.ry.target = restY + Math.sin(now * 0.7) * lean * 0.6;
+      pose.rx.target = restX + Math.sin(now * 0.9 + 1) * lean * 0.3;
     }
 
     // Small fixed steps keep the springs steady whatever the frame rate.
@@ -685,6 +721,9 @@ export async function createPassportScene(
     // The light and its shadow follow the book around the screen.
     key.target.position.copy(book.position);
     key.position.copy(book.position).addScaledVector(keyOffset, 1);
+    lamp.position.copy(book.position).addScaledVector(lampOffset, scale);
+    // Scaled with the book, so the falloff looks the same at any size.
+    lamp.intensity = 0.5 * (lampOffset.length() * scale) ** 2;
     const reach = H * 1.5 * scale;
     const shadowCamera = key.shadow.camera;
     shadowCamera.left = -reach;
