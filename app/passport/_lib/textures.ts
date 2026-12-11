@@ -32,17 +32,27 @@ export async function loadFonts(): Promise<Fonts> {
     mono: cssFont("--font-jetbrains-mono", "monospace"),
     wordmark: cssFont("--font-pirata-one", "serif"),
   };
-  // Canvas text won't wait for a web font, so load every face we draw with first.
-  await Promise.all(
-    [
-      `300 64px ${fonts.sans}`,
-      `500 64px ${fonts.sans}`,
-      `400 32px ${fonts.mono}`,
-      `500 32px ${fonts.mono}`,
-      `700 32px ${fonts.mono}`,
-      `400 100px ${fonts.wordmark}`,
-    ].map((font) => document.fonts.load(font).catch(() => [])),
-  );
+  // Canvas text won't wait for a web font, so load every face we draw with first. Only the
+  // first family in each stack: next/font's fallback face points at a local Arial, and where
+  // there's no Arial that load fails at once and would cut the wait short.
+  const primary = (stack: string) => stack.split(",")[0].trim();
+  const faces = [
+    `300 64px ${primary(fonts.sans)}`,
+    `500 64px ${primary(fonts.sans)}`,
+    `400 32px ${primary(fonts.mono)}`,
+    `500 32px ${primary(fonts.mono)}`,
+    `700 32px ${primary(fonts.mono)}`,
+    `400 100px ${primary(fonts.wordmark)}`,
+  ];
+  await Promise.race([
+    Promise.all(
+      faces.map((font) =>
+        document.fonts.load(font, "PASSPORT dqnamo 0123").catch(() => []),
+      ),
+    ),
+    // Never hold the passport back for long over a font.
+    new Promise((resolve) => window.setTimeout(resolve, 4000)),
+  ]);
   return fonts;
 }
 
@@ -87,6 +97,11 @@ function valueNoise(x: number, y: number, seed: number) {
   const c = hash(xi, yi + 1, seed);
   const d = hash(xi + 1, yi + 1, seed);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number) {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
 }
 
 function seededRandom(seed: number) {
@@ -350,38 +365,128 @@ function coverFoil(ctx: CanvasRenderingContext2D, fonts: Fonts, ink: string) {
   ctx.restore();
 }
 
-// Book cloth: a faint diagonal twill with some grain.
-function cloth(
+// Pebble grain, like the leatherette on a real passport: rounded pebbles, creased where they
+// meet, with a finer tooth over everything. Worked out once as a tile of heights from 0 to 1
+// that wraps at its edges, then pressed into each of the cover's layers.
+const GRAIN_SIZE = 512;
+const GRAIN_CELLS = 54;
+let grainTile: Float32Array | null = null;
+
+function leatherGrain() {
+  if (grainTile) return grainTile;
+  const size = GRAIN_SIZE;
+  const cells = GRAIN_CELLS;
+  const step = size / cells;
+  const points = new Float32Array(cells * cells * 2);
+  for (let cy = 0; cy < cells; cy += 1) {
+    for (let cx = 0; cx < cells; cx += 1) {
+      const i = (cy * cells + cx) * 2;
+      points[i] = (cx + 0.1 + 0.8 * hash(cx, cy, 21)) * step;
+      points[i + 1] = (cy + 0.1 + 0.8 * hash(cx, cy, 22)) * step;
+    }
+  }
+  const heights = new Float32Array(size * size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const gx = Math.floor(x / step);
+      const gy = Math.floor(y / step);
+      let nearest = Number.POSITIVE_INFINITY;
+      let second = Number.POSITIVE_INFINITY;
+      let owner = 0;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const cx = gx + dx;
+          const cy = gy + dy;
+          const wx = (cx + cells) % cells;
+          const wy = (cy + cells) % cells;
+          const i = (wy * cells + wx) * 2;
+          const px = points[i] + (cx - wx) * step;
+          const py = points[i + 1] + (cy - wy) * step;
+          const d = (px - x) ** 2 + (py - y) ** 2;
+          if (d < nearest) {
+            second = nearest;
+            nearest = d;
+            owner = wy * cells + wx;
+          } else if (d < second) {
+            second = d;
+          }
+        }
+      }
+      const toCentre = Math.sqrt(nearest);
+      const toCrease = Math.sqrt(second) - toCentre;
+      // A soft crease between pebbles, a gentle dome on each, and no two pebbles quite as tall.
+      const crease = smoothstep(0, step * 0.62, toCrease);
+      const dome = 1 - 0.3 * smoothstep(0, step * 0.8, toCentre);
+      const tall = 0.72 + 0.28 * hash(owner, 0, 24);
+      heights[y * size + x] = crease * dome * tall * 0.9 + hash(x, y, 23) * 0.1;
+    }
+  }
+  grainTile = heights;
+  return heights;
+}
+
+// The grain across a whole canvas, worked out once and shared by the cover's colour, surface
+// and bump layers.
+const fieldCache = new Map<string, Float32Array>();
+
+function grainField(w: number, h: number, seed: number) {
+  const key = `${w}x${h}:${seed}`;
+  const cached = fieldCache.get(key);
+  if (cached) return cached;
+  const grain = leatherGrain();
+  const field = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    const row = (y % GRAIN_SIZE) * GRAIN_SIZE;
+    for (let x = 0; x < w; x += 1) {
+      // Real hide is uneven: the grain is deeper in some places than others.
+      const depth = 0.6 + 0.6 * valueNoise(x / 170, y / 170, seed);
+      field[y * w + x] = 0.5 + (grain[row + (x % GRAIN_SIZE)] - 0.5) * depth;
+    }
+  }
+  fieldCache.set(key, field);
+  return field;
+}
+
+// Press the grain into a canvas. `press` gets each pixel's height and changes its channels.
+function pressGrain(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   seed: number,
-  strength: number,
+  press: (data: Uint8ClampedArray, i: number, height: number) => void,
 ) {
+  const field = grainField(w, h, seed);
   const image = ctx.getImageData(0, 0, w, h);
-  const data = image.data;
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const i = (y * w + x) * 4;
-      const twill = ((x + y) >> 1) & 1 ? 1 : -1;
-      const n =
-        (twill * 2.4 +
-          (hash(x, y, seed) - 0.5) * 7 +
-          (valueNoise(x / 60, y / 60, seed) - 0.5) * 3.5) *
-        strength;
-      data[i] += n;
-      data[i + 1] += n;
-      data[i + 2] += n;
-    }
+  for (let p = 0; p < field.length; p += 1) {
+    press(image.data, p * 4, field[p]);
   }
   ctx.putImageData(image, 0, 0);
+}
+
+// Colour: the creases hold a little shadow, and the dye isn't perfectly even.
+function shadeGrain(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  seed: number,
+) {
+  pressGrain(ctx, w, h, seed, (data, i, height) => {
+    const x = (i / 4) % w;
+    const y = Math.floor(i / 4 / w);
+    const k =
+      (0.86 + 0.2 * height) *
+      (0.96 + 0.08 * valueNoise(x / 90, y / 90, seed + 3));
+    data[i] *= k;
+    data[i + 1] *= k;
+    data[i + 2] *= k;
+  });
 }
 
 export function drawCover(fonts: Fonts) {
   const color = makeCanvas(TEX_W, TEX_H);
   color.ctx.fillStyle = NAVY;
   color.ctx.fillRect(0, 0, TEX_W, TEX_H);
-  cloth(color.ctx, TEX_W, TEX_H, 11, 1);
+  shadeGrain(color.ctx, TEX_W, TEX_H, 11);
   coverFoil(color.ctx, fonts, FOIL);
 
   // Green is roughness and blue is metalness, the channels three.js reads them from. Red is
@@ -389,25 +494,50 @@ export function drawCover(fonts: Fonts) {
   const surface = makeCanvas(TEX_W, TEX_H);
   surface.ctx.fillStyle = "rgb(0 205 0)";
   surface.ctx.fillRect(0, 0, TEX_W, TEX_H);
+  // The tops of the pebbles are worn a little smoother than the creases.
+  pressGrain(surface.ctx, TEX_W, TEX_H, 11, (data, i, height) => {
+    data[i + 1] = 236 - 56 * height;
+  });
   coverFoil(surface.ctx, fonts, "rgb(255 64 60)");
 
   const bump = makeCanvas(TEX_W, TEX_H);
-  bump.ctx.fillStyle = "rgb(150 150 150)";
-  bump.ctx.fillRect(0, 0, TEX_W, TEX_H);
-  cloth(bump.ctx, TEX_W, TEX_H, 11, 2.2);
-  coverFoil(bump.ctx, fonts, "rgb(92 92 92)");
+  pressGrain(bump.ctx, TEX_W, TEX_H, 11, (data, i, height) => {
+    const v = 110 + 100 * height;
+    data[i] = v;
+    data[i + 1] = v;
+    data[i + 2] = v;
+    data[i + 3] = 255;
+  });
+  // Stamping the foil presses it below the grain, and flat.
+  coverFoil(bump.ctx, fonts, "rgb(70 70 70)");
 
   return { color: color.canvas, surface: surface.canvas, bump: bump.canvas };
 }
 
-// The plain cloth for the back and the spine.
+// The same grain for the back and the edges, as a tile to repeat.
 export function drawCloth() {
-  const size = 256;
+  const size = GRAIN_SIZE;
   const color = makeCanvas(size, size);
   color.ctx.fillStyle = NAVY;
   color.ctx.fillRect(0, 0, size, size);
-  cloth(color.ctx, size, size, 5, 1);
-  return color.canvas;
+  const grain = leatherGrain();
+  const image = color.ctx.getImageData(0, 0, size, size);
+  const bump = color.ctx.createImageData(size, size);
+  for (let i = 0; i < grain.length; i += 1) {
+    const k = 0.86 + 0.2 * grain[i];
+    image.data[i * 4] *= k;
+    image.data[i * 4 + 1] *= k;
+    image.data[i * 4 + 2] *= k;
+    const v = 110 + 100 * grain[i];
+    bump.data[i * 4] = v;
+    bump.data[i * 4 + 1] = v;
+    bump.data[i * 4 + 2] = v;
+    bump.data[i * 4 + 3] = 255;
+  }
+  color.ctx.putImageData(image, 0, 0);
+  const height = makeCanvas(size, size);
+  height.ctx.putImageData(bump, 0, 0);
+  return { color: color.canvas, bump: height.canvas };
 }
 
 // ── Pages ────────────────────────────────────────────────────────────────────────────────────

@@ -339,6 +339,10 @@ export async function createPassportScene(
   key.shadow.bias = -0.0004;
   scene.add(key, key.target);
   const keyOffset = new THREE.Vector3(-2.2, 3.2, 7);
+  // A low light from the side, the way you'd hold a cover to the window to see its grain.
+  const rake = new THREE.DirectionalLight(0xfff1e0, 0.5);
+  rake.position.set(-5, 1.6, 1.3);
+  scene.add(rake);
 
   // An invisible wall behind the book that only shows the shadow, over the page's own background.
   const shadowCatcher = new THREE.Mesh(
@@ -369,7 +373,7 @@ export async function createPassportScene(
   const coverSurface = texture(coverArt.surface, false);
   const coverMaterial = new THREE.MeshStandardMaterial({
     bumpMap: texture(coverArt.bump, false),
-    bumpScale: 1.4,
+    bumpScale: 1,
     map: texture(coverArt.color, true),
     metalness: 1,
     metalnessMap: coverSurface,
@@ -377,11 +381,14 @@ export async function createPassportScene(
     roughnessMap: coverSurface,
   });
   makeHolographic(coverMaterial);
-  const clothTexture = texture(drawCloth(), true, true);
+  // The back repeats the grain tile at the same scale as the front's.
+  const clothArt = drawCloth();
+  const clothTexture = texture(clothArt.color, true, true);
+  const clothBump = texture(clothArt.bump, false, true);
+  for (const t of [clothTexture, clothBump]) t.repeat.set(2, 2 * (H / W));
   const clothMaterial = new THREE.MeshStandardMaterial({
-    bumpMap: clothTexture,
-    bumpScale: 0.6,
-    color: 0xffffff,
+    bumpMap: clothBump,
+    bumpScale: 1,
     map: clothTexture,
     roughness: 0.82,
   });
