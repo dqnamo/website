@@ -1,0 +1,695 @@
+// The passport in WebGL. The page lays itself out in HTML and marks where the passport should
+// sit with an "anchor" element; every frame the scene finds that box on screen and springs the
+// book into it. So moving the passport from the cover to the corner of a question, or to the
+// middle to be stamped, is just a matter of moving the anchor.
+
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { QUESTIONS } from "./questions";
+import {
+  drawCloth,
+  drawCover,
+  drawDataPage,
+  drawPageEdges,
+  drawStamp,
+  drawVisaPage,
+  loadFonts,
+  NAVY,
+  PAGE_ASPECT,
+  stampDate,
+} from "./textures";
+
+// ── The book's shape, in its own units ──────────────────────────────────────────────────────
+
+const W = 0.88;
+const H = W / PAGE_ASPECT;
+const CORNER = 0.045;
+const COVER_T = 0.012;
+const PAGES_T = 0.034;
+const BOOK_T = COVER_T * 2 + PAGES_T;
+const BACK_Z = -BOOK_T / 2;
+const PAGES_Z = BACK_Z + COVER_T;
+const PAGE_TOP = PAGES_Z + PAGES_T;
+const HINGE_Z = PAGE_TOP + 0.001;
+// The pages sit a little in from the spine and the other three edges.
+const GUTTER = 0.01;
+const PAGE_W = W - GUTTER - 0.007;
+const PAGE_H = H - 0.016;
+const PAGE_X = -W / 2 + GUTTER + PAGE_W / 2;
+
+// Fully open, the cover rests just short of flat, as a real one does.
+const OPEN_ANGLE = Math.PI * 0.975;
+
+// Where each question's stamp lands on the page, as fractions of the page, with a tilt.
+const STAMP_SLOTS: Array<[number, number, number]> = [
+  [0.3, 0.72, -0.14],
+  [0.71, 0.68, 0.16],
+  [0.31, 0.43, 0.07],
+  [0.7, 0.4, -0.11],
+  [0.5, 0.15, 0.04],
+];
+const STAMP_SIZE = 0.4;
+
+// The camera sits straight in front of the page with a long-ish lens, so the book keeps its
+// proportions wherever it is on screen but still shows its depth when it tilts.
+const FOV = 28;
+const CAMERA_Z = 12;
+const VISIBLE_H = 2 * CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+
+// ── Springs ──────────────────────────────────────────────────────────────────────────────────
+
+class Spring {
+  value: number;
+  target: number;
+  velocity = 0;
+
+  constructor(
+    value: number,
+    private stiffness: number,
+    private damping: number,
+  ) {
+    this.value = value;
+    this.target = value;
+  }
+
+  snap(value: number) {
+    this.value = value;
+    this.target = value;
+    this.velocity = 0;
+  }
+
+  step(dt: number) {
+    const force =
+      (this.target - this.value) * this.stiffness -
+      this.velocity * this.damping;
+    this.velocity += force * dt;
+    this.value += this.velocity * dt;
+  }
+}
+
+// ── Geometry ─────────────────────────────────────────────────────────────────────────────────
+
+// A slab with rounded corners, with its own material on the front, the back, and the edges.
+// The front and back are mapped to the full texture; the back is mirrored so it reads the right
+// way round when the slab is turned over.
+function slab(
+  w: number,
+  h: number,
+  radius: number,
+  depth: number,
+  materials: {
+    front: THREE.Material;
+    back: THREE.Material;
+    edge: THREE.Material;
+  },
+) {
+  const x = -w / 2;
+  const y = -h / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(x + radius, y);
+  shape.lineTo(x + w - radius, y);
+  shape.absarc(x + w - radius, y + radius, radius, -Math.PI / 2, 0, false);
+  shape.lineTo(x + w, y + h - radius);
+  shape.absarc(x + w - radius, y + h - radius, radius, 0, Math.PI / 2, false);
+  shape.lineTo(x + radius, y + h);
+  shape.absarc(x + radius, y + h - radius, radius, Math.PI / 2, Math.PI, false);
+  shape.lineTo(x, y + radius);
+  shape.absarc(x + radius, y + radius, radius, Math.PI, Math.PI * 1.5, false);
+
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    bevelEnabled: false,
+    curveSegments: 10,
+    depth,
+  });
+  // Extrusion puts both lids in one group, the back's triangles first.
+  const [lids, sides] = geometry.groups;
+  const half = lids.count / 2;
+  const position = geometry.getAttribute("position");
+  const uv = geometry.getAttribute("uv");
+  for (let i = 0; i < position.count; i += 1) {
+    const px = position.getX(i);
+    const py = position.getY(i);
+    const u = (px - x) / w;
+    const v = (py - y) / h;
+    if (i < lids.start + half) uv.setXY(i, 1 - u, v);
+    else if (i < lids.start + lids.count) uv.setXY(i, u, v);
+    else uv.setXY(i, (px + py) * 6, position.getZ(i) / depth);
+  }
+  geometry.clearGroups();
+  geometry.addGroup(lids.start + half, half, 0);
+  geometry.addGroup(lids.start, half, 1);
+  geometry.addGroup(sides.start, sides.count, 2);
+
+  const mesh = new THREE.Mesh(geometry, [
+    materials.front,
+    materials.back,
+    materials.edge,
+  ]);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+// Ink that soaks in: the stamp's alpha, revealed from its middle outwards through some noise.
+function inkMaterial(texture: THREE.Texture, ink: string) {
+  const uniforms = {
+    uReveal: { value: 0 },
+    uSeed: { value: Math.random() * 40 },
+  };
+  const material = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(ink),
+    depthWrite: false,
+    map: texture,
+    metalness: 0,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -4,
+    roughness: 0.9,
+    transparent: true,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uReveal = uniforms.uReveal;
+    shader.uniforms.uSeed = uniforms.uSeed;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+uniform float uReveal;
+uniform float uSeed;
+float inkHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float inkNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(inkHash(i), inkHash(i + vec2(1.0, 0.0)), f.x),
+    mix(inkHash(i + vec2(0.0, 1.0)), inkHash(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+{
+  float spread = distance(vMapUv, vec2(0.5)) * 1.15;
+  float grain = mix(inkNoise(vMapUv * 9.0 + uSeed), inkNoise(vMapUv * 43.0 - uSeed), 0.35);
+  float edge = spread * 0.6 + grain * 0.4;
+  float soaked = smoothstep(edge - 0.06, edge + 0.02, uReveal);
+  diffuseColor.a *= mix(0.28, 1.0, soaked);
+}`,
+      );
+  };
+  material.customProgramCacheKey = () => "passport-ink";
+  return { material, uniforms };
+}
+
+// A soft thump for the stamp, made on the spot so there's no file to load.
+function thump(context: AudioContext | null) {
+  if (!context) return;
+  const now = context.currentTime;
+  const gain = context.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.32, now + 0.005);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+  const body = context.createOscillator();
+  body.type = "sine";
+  body.frequency.setValueAtTime(140, now);
+  body.frequency.exponentialRampToValueAtTime(48, now + 0.18);
+  body.connect(gain).connect(context.destination);
+  body.start(now);
+  body.stop(now + 0.24);
+
+  const samples = Math.floor(context.sampleRate * 0.05);
+  const buffer = context.createBuffer(1, samples, context.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < samples; i += 1) {
+    data[i] = (Math.random() * 2 - 1) * (1 - i / samples) ** 3;
+  }
+  const noise = context.createBufferSource();
+  noise.buffer = buffer;
+  const filter = context.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = 1800;
+  const noiseGain = context.createGain();
+  noiseGain.gain.value = 0.18;
+  noise.connect(filter).connect(noiseGain).connect(context.destination);
+  noise.start(now);
+}
+
+// ── The scene ────────────────────────────────────────────────────────────────────────────────
+
+export type PassportScene = {
+  /** The element whose box the passport should fill. */
+  setAnchor(element: HTMLElement | null): void;
+  setOpen(open: boolean): void;
+  /** Flies in, opens, and slams down the stamp for one question. Resolves once it has landed. */
+  awardStamp(index: number): Promise<void>;
+  /** A little "no" shake. */
+  shake(): void;
+  clearStamps(): void;
+  dispose(): void;
+};
+
+type LiveStamp = {
+  mesh: THREE.Mesh;
+  material: THREE.MeshStandardMaterial;
+  uniforms: ReturnType<typeof inkMaterial>["uniforms"];
+  born: number;
+  landed: boolean;
+};
+
+export async function createPassportScene(
+  canvas: HTMLCanvasElement,
+  signal: AbortSignal,
+): Promise<PassportScene | null> {
+  const fonts = await loadFonts();
+  // React may have unmounted while the fonts loaded; don't start a renderer nobody will stop.
+  if (signal.aborted) return null;
+  const issued = stampDate();
+
+  const renderer = new THREE.WebGLRenderer({
+    alpha: true,
+    antialias: true,
+    canvas,
+    powerPreference: "high-performance",
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.VSMShadowMap;
+  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
+  const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  scene.environment = pmrem.fromScene(room, 0.04).texture;
+  scene.environmentIntensity = 0.32;
+  room.dispose();
+  pmrem.dispose();
+
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 40);
+  camera.position.set(0, 0, CAMERA_Z);
+
+  const hemisphere = new THREE.HemisphereLight(0xfffaf0, 0xd8cfc0, 0.42);
+  scene.add(hemisphere);
+  const key = new THREE.DirectionalLight(0xfff6ea, 0.95);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.radius = 18;
+  key.shadow.blurSamples = 20;
+  key.shadow.bias = -0.0004;
+  scene.add(key, key.target);
+  const keyOffset = new THREE.Vector3(-2.2, 3.2, 7);
+
+  // An invisible wall behind the book that only shows the shadow, over the page's own background.
+  const shadowCatcher = new THREE.Mesh(
+    new THREE.PlaneGeometry(80, 80),
+    new THREE.ShadowMaterial({ color: 0x2b2216, opacity: 0.2 }),
+  );
+  shadowCatcher.receiveShadow = true;
+  scene.add(shadowCatcher);
+
+  // ── Materials ──
+
+  const texture = (
+    source: HTMLCanvasElement,
+    color: boolean,
+    repeat = false,
+  ) => {
+    const t = new THREE.CanvasTexture(source);
+    if (color) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = anisotropy;
+    if (repeat) {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+    }
+    return t;
+  };
+
+  const coverArt = drawCover(fonts);
+  const coverSurface = texture(coverArt.surface, false);
+  const coverMaterial = new THREE.MeshStandardMaterial({
+    bumpMap: texture(coverArt.bump, false),
+    bumpScale: 1.4,
+    map: texture(coverArt.color, true),
+    metalness: 1,
+    metalnessMap: coverSurface,
+    roughness: 1,
+    roughnessMap: coverSurface,
+  });
+  const clothTexture = texture(drawCloth(), true, true);
+  const clothMaterial = new THREE.MeshStandardMaterial({
+    bumpMap: clothTexture,
+    bumpScale: 0.6,
+    color: 0xffffff,
+    map: clothTexture,
+    roughness: 0.82,
+  });
+  const edgeMaterial = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(NAVY).multiplyScalar(0.85),
+    roughness: 0.75,
+  });
+  const dataMaterial = new THREE.MeshStandardMaterial({
+    map: texture(drawDataPage(fonts, issued), true),
+    roughness: 0.92,
+  });
+  const visaMaterial = new THREE.MeshStandardMaterial({
+    map: texture(drawVisaPage(fonts), true),
+    roughness: 0.92,
+  });
+  const pageEdgeMaterial = new THREE.MeshStandardMaterial({
+    map: texture(drawPageEdges(), true, true),
+    roughness: 0.95,
+  });
+
+  // ── The book ──
+
+  const book = new THREE.Group();
+  scene.add(book);
+
+  const backCover = slab(W, H, CORNER, COVER_T, {
+    back: clothMaterial,
+    edge: edgeMaterial,
+    front: clothMaterial,
+  });
+  backCover.position.z = BACK_Z;
+  book.add(backCover);
+
+  const pages = slab(PAGE_W, PAGE_H, 0.035, PAGES_T, {
+    back: visaMaterial,
+    edge: pageEdgeMaterial,
+    front: visaMaterial,
+  });
+  pages.position.set(PAGE_X, 0, PAGES_Z);
+  book.add(pages);
+
+  // The front cover turns on a hinge down the spine.
+  const hinge = new THREE.Group();
+  hinge.position.set(-W / 2, 0, HINGE_Z);
+  book.add(hinge);
+  const frontCover = slab(W, H, CORNER, COVER_T, {
+    back: dataMaterial,
+    edge: edgeMaterial,
+    front: coverMaterial,
+  });
+  frontCover.position.x = W / 2;
+  hinge.add(frontCover);
+
+  // ── Motion ──
+
+  const pose = {
+    x: new Spring(0, 110, 21),
+    y: new Spring(0, 110, 21),
+    scale: new Spring(1, 110, 21),
+    rx: new Spring(0, 70, 13),
+    ry: new Spring(0, 70, 13),
+    open: new Spring(0, 52, 12.5),
+    press: new Spring(0, 420, 16),
+  };
+
+  let anchor: HTMLElement | null = null;
+  let placed = false;
+  const pointer = { x: 0, y: 0, active: false };
+  const hasHover = window.matchMedia("(hover: hover)").matches;
+  const reducedMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
+  let shakeStart = -1;
+  let audio: AudioContext | null = null;
+
+  const onPointerMove = (event: PointerEvent) => {
+    if (event.pointerType !== "mouse") return;
+    pointer.x = (event.clientX / window.innerWidth) * 2 - 1;
+    pointer.y = (event.clientY / window.innerHeight) * 2 - 1;
+    pointer.active = true;
+  };
+  const onPointerLeave = () => {
+    pointer.active = false;
+  };
+  // Browsers only allow sound after a tap, so wake the audio on the first one.
+  const onPointerDown = () => {
+    if (audio) return;
+    try {
+      audio = new AudioContext();
+    } catch {
+      audio = null;
+    }
+  };
+  window.addEventListener("pointermove", onPointerMove);
+  document.documentElement.addEventListener("pointerleave", onPointerLeave);
+  window.addEventListener("pointerdown", onPointerDown);
+
+  const resize = () => {
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!width || !height) return;
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+  };
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(canvas);
+  resize();
+
+  // Where the anchor wants the book, in world units.
+  const readAnchor = () => {
+    if (!anchor?.isConnected) return null;
+    const rect = anchor.getBoundingClientRect();
+    const viewW = canvas.clientWidth;
+    const viewH = canvas.clientHeight;
+    if (rect.width < 1 || rect.height < 1 || !viewH) return null;
+    const perPixel = VISIBLE_H / viewH;
+    const scale = Math.min(
+      (rect.width * perPixel) / W,
+      (rect.height * perPixel) / H,
+    );
+    return {
+      scale,
+      x: (rect.left + rect.width / 2 - viewW / 2) * perPixel,
+      y: -(rect.top + rect.height / 2 - viewH / 2) * perPixel,
+    };
+  };
+
+  // ── Stamps ──
+
+  const stampTextures = new Map<number, THREE.CanvasTexture>();
+  const stamps = new Map<number, LiveStamp>();
+  const stampGeometry = new THREE.PlaneGeometry(STAMP_SIZE, STAMP_SIZE);
+
+  const placeStamp = (index: number, now: number) => {
+    const question = QUESTIONS[index];
+    if (!question || stamps.has(index)) return;
+    let map = stampTextures.get(index);
+    if (!map) {
+      map = texture(drawStamp(question, fonts, issued, 101 + index * 17), true);
+      stampTextures.set(index, map);
+    }
+    const { material, uniforms } = inkMaterial(map, question.stamp.ink);
+    const mesh = new THREE.Mesh(stampGeometry, material);
+    const [u, v, tilt] = STAMP_SLOTS[index % STAMP_SLOTS.length];
+    mesh.position.set(
+      PAGE_X + (u - 0.5) * PAGE_W,
+      (v - 0.5) * PAGE_H,
+      PAGE_TOP + 0.0004,
+    );
+    mesh.rotation.z = tilt + (Math.random() - 0.5) * 0.08;
+    mesh.renderOrder = 2 + index;
+    book.add(mesh);
+    stamps.set(index, { born: now, landed: false, material, mesh, uniforms });
+  };
+
+  const FALL = 0.24;
+  const SOAK = 0.42;
+
+  const updateStamps = (now: number) => {
+    for (const stamp of stamps.values()) {
+      const t = now - stamp.born;
+      const { mesh, material, uniforms } = stamp;
+      if (t < FALL) {
+        // Dropping in: big and faint, falling onto the page.
+        const k = t / FALL;
+        const eased = k * k * k;
+        mesh.scale.setScalar(THREE.MathUtils.lerp(1.9, 1, eased));
+        mesh.position.z = PAGE_TOP + 0.0004 + (1 - eased) * 0.32;
+        material.opacity = 0.15 + 0.55 * k;
+        uniforms.uReveal.value = 0;
+      } else {
+        if (!stamp.landed) {
+          stamp.landed = true;
+          mesh.position.z = PAGE_TOP + 0.0004;
+          pose.press.velocity += 5.5;
+          pose.rx.velocity += (Math.random() - 0.5) * 0.6;
+          thump(audio);
+        }
+        // Landed: a squash, then the ink soaks out from the middle.
+        const after = t - FALL;
+        mesh.scale.setScalar(
+          1 + 0.04 * Math.exp(-after * 18) * Math.cos(after * 40),
+        );
+        material.opacity = 1;
+        uniforms.uReveal.value = Math.min(1, 0.15 + (after / SOAK) * 0.95);
+      }
+    }
+  };
+
+  // ── Loop ──
+
+  let frame = 0;
+  let last = performance.now();
+  const clock = { now: 0 };
+  // Waits measured on the scene's own clock, so the steps of a sequence keep in time with the
+  // animation even when frames drop.
+  let timers: Array<{ at: number; resolve: () => void }> = [];
+  const wait = (seconds: number) =>
+    new Promise<void>((resolve) => {
+      timers.push({ at: clock.now + seconds, resolve });
+    });
+
+  const tick = (time: number) => {
+    frame = requestAnimationFrame(tick);
+    const dt = THREE.MathUtils.clamp((time - last) / 1000, 0, 1 / 20);
+    last = time;
+    clock.now += dt;
+    const now = clock.now;
+
+    const target = readAnchor();
+    if (target) {
+      if (!placed) {
+        // Arrive from just below, a touch small, and spring up into place.
+        placed = true;
+        pose.x.snap(target.x);
+        pose.y.snap(target.y - target.scale * 0.18);
+        pose.scale.snap(target.scale * 0.9);
+        pose.rx.snap(0.5);
+      }
+      pose.x.target = target.x;
+      pose.y.target = target.y;
+      pose.scale.target = target.scale;
+    }
+
+    // Lean towards the pointer, or drift gently when there isn't one.
+    const opened = pose.open.target > 0.5;
+    const lean = reducedMotion ? 0 : opened ? 0.07 : 0.32;
+    if (hasHover && pointer.active) {
+      pose.ry.target = pointer.x * lean;
+      pose.rx.target = pointer.y * lean * 0.75;
+    } else {
+      pose.ry.target = reducedMotion ? 0 : Math.sin(now * 0.7) * lean * 0.45;
+      pose.rx.target = reducedMotion
+        ? 0
+        : Math.sin(now * 0.9 + 1) * lean * 0.22;
+    }
+
+    // Small fixed steps keep the springs steady whatever the frame rate.
+    const steps = Math.max(1, Math.ceil(dt / (1 / 240)));
+    for (let i = 0; i < steps; i += 1) {
+      for (const spring of Object.values(pose)) spring.step(dt / steps);
+    }
+
+    let shakeY = 0;
+    let shakeX = 0;
+    if (shakeStart >= 0) {
+      const t = now - shakeStart;
+      if (t > 0.6) shakeStart = -1;
+      else {
+        const fade = (1 - t / 0.6) ** 2;
+        shakeY = Math.sin(t * 36) * 0.42 * fade;
+        shakeX = Math.sin(t * 36) * 0.05 * fade;
+      }
+    }
+
+    const scale = pose.scale.value;
+    book.position.set(
+      pose.x.value + shakeX * scale,
+      pose.y.value,
+      -pose.press.value * 0.09 * scale,
+    );
+    book.scale.setScalar(scale);
+    book.rotation.set(
+      pose.rx.value + pose.press.value * 0.08,
+      pose.ry.value + shakeY,
+      shakeY * -0.12,
+    );
+    hinge.rotation.y =
+      -THREE.MathUtils.clamp(pose.open.value, 0, 1.03) * OPEN_ANGLE;
+
+    updateStamps(now);
+    if (timers.length) {
+      const due = timers.filter((timer) => timer.at <= now);
+      timers = timers.filter((timer) => timer.at > now);
+      for (const timer of due) timer.resolve();
+    }
+
+    // The light and its shadow follow the book around the screen.
+    key.target.position.copy(book.position);
+    key.position.copy(book.position).addScaledVector(keyOffset, 1);
+    const reach = H * 1.5 * scale;
+    const shadowCamera = key.shadow.camera;
+    shadowCamera.left = -reach;
+    shadowCamera.right = reach;
+    shadowCamera.top = reach;
+    shadowCamera.bottom = -reach;
+    shadowCamera.near = 0.5;
+    shadowCamera.far = 20;
+    shadowCamera.updateProjectionMatrix();
+    shadowCatcher.position.z = book.position.z - (BOOK_T / 2 + 0.16) * scale;
+
+    renderer.render(scene, camera);
+  };
+  frame = requestAnimationFrame(tick);
+
+  return {
+    setAnchor(element) {
+      if (element) anchor = element;
+    },
+    setOpen(open) {
+      pose.open.target = open ? 1 : 0;
+    },
+    async awardStamp(index) {
+      await wait(0.38);
+      pose.open.target = 1;
+      await wait(0.9);
+      placeStamp(index, clock.now);
+      await wait(FALL + SOAK + 0.15);
+    },
+    shake() {
+      shakeStart = clock.now;
+    },
+    clearStamps() {
+      for (const stamp of stamps.values()) {
+        book.remove(stamp.mesh);
+        stamp.material.dispose();
+      }
+      stamps.clear();
+    },
+    dispose() {
+      cancelAnimationFrame(frame);
+      resizeObserver.disconnect();
+      window.removeEventListener("pointermove", onPointerMove);
+      document.documentElement.removeEventListener(
+        "pointerleave",
+        onPointerLeave,
+      );
+      window.removeEventListener("pointerdown", onPointerDown);
+      scene.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose();
+          const materials = Array.isArray(object.material)
+            ? object.material
+            : [object.material];
+          for (const material of materials) {
+            for (const value of Object.values(material)) {
+              if (value instanceof THREE.Texture) value.dispose();
+            }
+            material.dispose();
+          }
+        }
+      });
+      for (const map of stampTextures.values()) map.dispose();
+      scene.environment?.dispose();
+      renderer.dispose();
+      audio?.close().catch(() => {});
+    },
+  };
+}

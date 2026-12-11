@@ -1,0 +1,8 @@
+/* The passport is a page of its own: no dock, and nothing behind it to scroll. */
+html:has([data-passport]) {
+  overflow: hidden;
+}
+
+html:has([data-passport]) [data-bottom-dock] {
+  display: none;
+}
