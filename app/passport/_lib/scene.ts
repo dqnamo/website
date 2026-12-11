@@ -8,6 +8,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { QUESTIONS } from "./questions";
 import {
   COVER_ASPECT,
+  COVER_COLOR,
   drawCloth,
   drawCover,
   drawDataPage,
@@ -16,7 +17,6 @@ import {
   drawVisaPage,
   EMBLEM_UV,
   loadFonts,
-  NAVY,
   PAGE_ASPECT,
   stampDate,
 } from "./textures";
@@ -305,7 +305,7 @@ export async function createPassportScene(
   canvas: HTMLCanvasElement,
   signal: AbortSignal,
 ): Promise<PassportScene | null> {
-  const fonts = await loadFonts();
+  const fonts = await loadFonts(canvas.parentElement ?? document.body);
   // React may have unmounted while the fonts loaded; don't start a renderer nobody will stop.
   if (signal.aborted) return null;
   const issued = stampDate();
@@ -398,7 +398,7 @@ export async function createPassportScene(
     roughness: 0.82,
   });
   const edgeMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(NAVY).multiplyScalar(0.85),
+    color: new THREE.Color(COVER_COLOR).multiplyScalar(0.8),
     roughness: 0.75,
   });
   const dataMaterial = new THREE.MeshStandardMaterial({

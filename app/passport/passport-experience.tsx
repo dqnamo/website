@@ -13,9 +13,13 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/helpers/classname-helper";
+import {
+  WORDMARK_HEIGHT,
+  WORDMARK_PATH,
+  WORDMARK_WIDTH,
+} from "./_lib/goodspeed-logo";
 import { QUESTIONS, type StampIcon } from "./_lib/questions";
 import type { PassportScene } from "./_lib/scene";
 import "./passport.css";
@@ -33,15 +37,16 @@ const STEP_ICONS: Record<StampIcon, Icon> = {
 // Where the passport sits in each phase. Inside this frame, the anchor takes the passport's own
 // shape at the largest size that fits, and the scene springs the book into the anchor.
 const FRAME_CLASS: Record<Phase, string> = {
-  cover: "absolute inset-x-8 top-[4%] bottom-[19%]",
-  question: "absolute right-5 bottom-[22px] h-[90px] w-[64px]",
-  stamp: "absolute inset-x-6 top-[76px] bottom-[104px]",
-  done: "absolute inset-x-6 top-[88px] bottom-[104px]",
+  cover: "absolute inset-x-14 top-[9%] bottom-[24%]",
+  question: "absolute right-5 bottom-[16px] h-[76px] w-[54px]",
+  stamp: "absolute inset-x-10 top-[68px] bottom-[96px]",
+  done: "absolute inset-x-10 top-[80px] bottom-[96px]",
 };
 
 // Opened to look at, over everything. On wider screens the anchor goes landscape, so the scene
 // frames both pages.
-const VIEW_FRAME_CLASS = "fixed inset-x-5 top-[104px] bottom-[108px]";
+const VIEW_FRAME_CLASS =
+  "fixed inset-x-10 top-[92px] bottom-[96px] md:inset-x-[14%] md:top-[108px] md:bottom-[112px]";
 
 const ANCHOR_CLASS = "aspect-[88/125] w-[min(100cqw,calc(100cqh*0.704))]";
 const SPREAD_ANCHOR_CLASS =
@@ -67,15 +72,15 @@ function PrimaryButton({
   return (
     <motion.button
       {...enter}
-      className="inline-flex h-10 cursor-pointer items-center gap-2 bg-[#1c2640] px-5 font-mono text-[12px] text-white tracking-[0.08em] shadow-[0_10px_24px_-12px_rgb(28_38_64/0.7)] outline-none transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-[#1c2640] focus-visible:ring-offset-2 focus-visible:ring-offset-[#efebe4] active:scale-[0.97]"
+      className="inline-flex h-9 cursor-pointer items-center gap-2 bg-[#242f28] px-4 font-mono text-[#f9f2ed] text-[11px] tracking-[0.08em] shadow-[0_10px_24px_-12px_rgb(36_47_40/0.6)] outline-none transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-[#242f28] focus-visible:ring-offset-2 focus-visible:ring-offset-[#efebe1] active:scale-[0.97]"
       onClick={onClick}
       type="button"
     >
       {children}
       {icon === "arrow" ? (
-        <ArrowRightIcon size={13} />
+        <ArrowRightIcon className="text-[#c6dd66]" size={12} />
       ) : (
-        <ArrowCounterClockwiseIcon size={13} />
+        <ArrowCounterClockwiseIcon className="text-[#c6dd66]" size={12} />
       )}
     </motion.button>
   );
@@ -104,9 +109,9 @@ function Stepper({
   }, [current]);
 
   return (
-    <nav aria-label="Progress" className="border-[#d6d0c6] border-b">
+    <nav aria-label="Progress" className="border-[#d6d2c4] border-b">
       <ol
-        className="flex overflow-x-auto px-4 pt-3 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex overflow-x-auto px-4 pt-2.5 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         ref={listRef}
       >
         {QUESTIONS.map((question, index) => {
@@ -117,8 +122,8 @@ function Stepper({
             result === true
               ? question.stamp.ink
               : isCurrent
-                ? "#1f1d1a"
-                : "#b5afa5";
+                ? "#242f28"
+                : "#a9b0a8";
           return (
             <li
               className={cn(
@@ -131,22 +136,22 @@ function Stepper({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "mx-1.5 mt-[10px] h-px min-w-2 flex-1 transition-colors duration-300",
+                    "mx-1.5 mt-[9px] h-px min-w-2 flex-1 transition-colors duration-300",
                     index <= current || phase === "done"
-                      ? "bg-[#1f1d1a]"
-                      : "bg-[#cfc9bf]",
+                      ? "bg-[#242f28]"
+                      : "bg-[#d3d0c3]",
                   )}
                 />
               ) : null}
               <div
                 aria-current={isCurrent ? "step" : undefined}
-                className="flex min-w-[42px] shrink-0 flex-col items-center gap-1.5 transition-colors duration-300"
+                className="flex min-w-[38px] shrink-0 flex-col items-center gap-1 transition-colors duration-300"
                 style={{ color }}
               >
-                <StepIcon size={21} weight={isCurrent ? "regular" : "light"} />
+                <StepIcon size={18} weight={isCurrent ? "regular" : "light"} />
                 <span
                   className={cn(
-                    "font-mono text-[11px] tracking-[0.04em]",
+                    "font-mono text-[10px] tracking-[0.04em]",
                     result === false && "line-through",
                   )}
                 >
@@ -172,11 +177,11 @@ function Checkbox({
     <span
       aria-hidden="true"
       className={cn(
-        "grid size-[21px] shrink-0 place-items-center border transition-colors duration-200",
+        "grid size-[17px] shrink-0 place-items-center border transition-colors duration-200",
         state === "idle" &&
-          "border-[#8f897f] group-hover:border-[#1f1d1a] group-disabled:group-hover:border-[#8f897f]",
+          "border-[#87918a] group-hover:border-[#242f28] group-disabled:group-hover:border-[#87918a]",
         state === "wrong" && "border-[#c2412d] text-[#c2412d]",
-        state === "answer" && "border-[#1f1d1a] text-[#1f1d1a]",
+        state === "answer" && "border-[#242f28] text-[#242f28]",
         state === "right" && "text-white",
       )}
       style={
@@ -184,14 +189,14 @@ function Checkbox({
       }
     >
       {state === "right" || state === "answer" ? (
-        <CheckIcon size={13} weight="bold" />
+        <CheckIcon size={11} weight="bold" />
       ) : null}
-      {state === "wrong" ? <XIcon size={13} weight="bold" /> : null}
+      {state === "wrong" ? <XIcon size={11} weight="bold" /> : null}
     </span>
   );
 }
 
-export function PassportExperience() {
+export function PassportExperience({ className }: { className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const anchorRef = useRef<HTMLElement | null>(null);
   const sceneRef = useRef<PassportScene | null>(null);
@@ -340,7 +345,11 @@ export function PassportExperience() {
 
   return (
     <main
-      className="fixed inset-0 overflow-hidden bg-[#efebe4] font-sans text-[#1f1d1a] selection:bg-[#1c2640] selection:text-white"
+      className={cn(
+        // Goodspeed's Geist stands in for the site's fonts on this page.
+        "fixed inset-0 overflow-hidden bg-[#efebe1] font-sans text-[#242f28] selection:bg-[#c6dd66] selection:text-[#242f28] [--font-mono:var(--font-passport-mono)] [--font-sans:var(--font-passport-sans)]",
+        className,
+      )}
       data-passport
     >
       <canvas
@@ -351,18 +360,25 @@ export function PassportExperience() {
         ref={canvasRef}
       />
 
-      <div className="relative mx-auto flex h-full w-full max-w-[520px] flex-col">
-        <header className="flex items-center gap-3 px-5 pt-5 pb-3">
-          <Link
-            className="font-pirata text-[30px] leading-none outline-none focus-visible:underline"
-            href="/"
+      <div className="relative mx-auto flex h-full w-full max-w-[460px] flex-col">
+        <header className="flex items-center gap-3 px-5 pt-5 pb-2.5">
+          <a
+            className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[#242f28] focus-visible:ring-offset-2"
+            href="https://goodspeed.studio"
           >
-            dqnamo
-          </Link>
-          <span className="pt-1 font-mono text-[10px] text-[#9a948a] tracking-[0.12em]">
-            [DESIGN ENGINEERING]
+            <svg
+              aria-hidden="true"
+              className="block h-[16px] w-auto"
+              viewBox={`0 0 ${WORDMARK_WIDTH} ${WORDMARK_HEIGHT}`}
+            >
+              <path d={WORDMARK_PATH} fill="currentColor" />
+            </svg>
+            <span className="sr-only">Goodspeed</span>
+          </a>
+          <span className="font-mono text-[#8f988f] text-[9px] tracking-[0.12em]">
+            [DESIGN & DEVELOPMENT]
           </span>
-          <span className="ml-auto pt-1 font-mono text-[10px] text-[#4a463f] tracking-[0.12em]">
+          <span className="ml-auto font-mono text-[#3f4a42] text-[9px] tracking-[0.12em]">
             VOL. 01
           </span>
         </header>
@@ -389,7 +405,7 @@ export function PassportExperience() {
                   viewing ? "Close your passport" : "Open your passport"
                 }
                 className={cn(
-                  "pointer-events-auto cursor-pointer rounded-[6%] outline-none focus-visible:ring-2 focus-visible:ring-[#1c2640] focus-visible:ring-offset-4 focus-visible:ring-offset-[#efebe4]",
+                  "pointer-events-auto cursor-pointer rounded-[6%] outline-none focus-visible:ring-2 focus-visible:ring-[#242f28] focus-visible:ring-offset-4 focus-visible:ring-offset-[#efebe1]",
                   ANCHOR_CLASS,
                   viewing && SPREAD_ANCHOR_CLASS,
                 )}
@@ -418,7 +434,7 @@ export function PassportExperience() {
             >
               <motion.span
                 animate={{ opacity: ready || failed ? 1 : 0 }}
-                className="inline-flex items-center gap-2 font-mono text-[#4a463f] text-[12px] tracking-[0.12em] group-focus-visible:underline"
+                className="inline-flex items-center gap-2 font-mono text-[#3f4a42] text-[11px] tracking-[0.12em] group-focus-visible:underline"
                 initial={{ opacity: 0 }}
                 transition={{ delay: 0.5, duration: 0.5 }}
               >
@@ -430,7 +446,7 @@ export function PassportExperience() {
                 </span>
                 <ArrowRightIcon
                   className="transition-transform duration-200 group-hover:translate-x-0.5"
-                  size={12}
+                  size={11}
                 />
               </motion.span>
             </button>
@@ -439,14 +455,14 @@ export function PassportExperience() {
           {phase === "question" ? (
             <>
               <motion.div
-                className="h-full overflow-y-auto px-5 pt-8 pb-32"
+                className="h-full overflow-y-auto px-5 pt-7 pb-28"
                 key={question.id}
                 {...enter}
               >
-                <h1 className="text-pretty font-light text-[21px] leading-[1.38] tracking-[-0.01em]">
+                <h1 className="text-pretty font-light text-[17px] leading-[1.45] tracking-[-0.01em]">
                   {question.prompt}
                 </h1>
-                <ul className="mt-9 space-y-[22px]">
+                <ul className="mt-7 space-y-[18px]">
                   {question.options.map((option, optionIndex) => {
                     const isPicked = picked === optionIndex;
                     const isAnswer = optionIndex === question.answer;
@@ -469,7 +485,7 @@ export function PassportExperience() {
                               : { x: 0 }
                           }
                           className={cn(
-                            "group flex w-full cursor-pointer items-center gap-4 text-left outline-none transition-opacity duration-300 disabled:cursor-default",
+                            "group flex w-full cursor-pointer items-center gap-3.5 text-left outline-none transition-opacity duration-300 disabled:cursor-default",
                             picked !== null && state === "idle" && "opacity-35",
                           )}
                           disabled={picked !== null}
@@ -480,9 +496,9 @@ export function PassportExperience() {
                           <Checkbox ink={question.stamp.ink} state={state} />
                           <span
                             className={cn(
-                              "font-mono text-[14px] uppercase tracking-[0.14em] group-focus-visible:underline",
+                              "font-mono text-[12px] uppercase tracking-[0.12em] group-focus-visible:underline",
                               state === "wrong" &&
-                                "text-[#8f897f] line-through",
+                                "text-[#87918a] line-through",
                             )}
                             style={
                               state === "right"
@@ -499,14 +515,14 @@ export function PassportExperience() {
                 </ul>
 
                 {answeredWrong ? (
-                  <motion.div {...enter} className="mt-9">
-                    <p className="max-w-[34ch] text-[#6d675e] text-[13px] leading-5">
-                      <span className="font-medium text-[#1f1d1a]">
+                  <motion.div {...enter} className="mt-7">
+                    <p className="max-w-[36ch] text-[#5e6b62] text-[12px] leading-[18px]">
+                      <span className="font-medium text-[#242f28]">
                         No stamp this time.
                       </span>{" "}
                       {question.fact}
                     </p>
-                    <div className="mt-6">
+                    <div className="mt-5">
                       <PrimaryButton onClick={next}>
                         {isLast ? "See your passport" : "Next question"}
                       </PrimaryButton>
@@ -515,8 +531,8 @@ export function PassportExperience() {
                 ) : null}
               </motion.div>
 
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-[66px] items-center border-[#d6d0c6] border-t px-5">
-                <span className="font-mono text-[#8d877d] text-[11px] tracking-[0.12em]">
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-[56px] items-center border-[#d6d2c4] border-t px-5">
+                <span className="font-mono text-[#7d877f] text-[10px] tracking-[0.12em]">
                   {pad(index + 1)} / {pad(QUESTIONS.length)}
                 </span>
               </div>
@@ -527,9 +543,9 @@ export function PassportExperience() {
             <>
               <motion.p
                 {...enter}
-                className="px-5 pt-5 text-[#6d675e] text-[13px] leading-5"
+                className="px-5 pt-4 text-[#5e6b62] text-[12px] leading-[18px]"
               >
-                <span className="font-medium text-[#1f1d1a]">Correct.</span>{" "}
+                <span className="font-medium text-[#242f28]">Correct.</span>{" "}
                 {question.fact}
               </motion.p>
               <div className="absolute inset-x-0 bottom-9 z-20 flex justify-center">
@@ -545,12 +561,12 @@ export function PassportExperience() {
           {phase === "done" ? (
             <>
               <motion.div {...enter} className="px-5 pt-5">
-                <h1 className="font-light text-[22px] leading-tight">
+                <h1 className="font-light text-[18px] leading-tight">
                   {stampCount === QUESTIONS.length
                     ? "A full passport."
                     : "Your passport"}
                 </h1>
-                <p className="mt-2 font-mono text-[#8d877d] text-[11px] uppercase tracking-[0.14em]">
+                <p className="mt-1.5 font-mono text-[#7d877f] text-[10px] uppercase tracking-[0.14em]">
                   {stampCount} of {QUESTIONS.length} stamps collected
                 </p>
               </motion.div>
@@ -563,7 +579,7 @@ export function PassportExperience() {
           ) : null}
 
           {failed ? (
-            <p className="absolute inset-x-5 top-1/3 text-center text-[#6d675e] text-[13px]">
+            <p className="absolute inset-x-5 top-1/3 text-center text-[#5e6b62] text-[12px]">
               This passport needs WebGL, which this browser didn't give us.
             </p>
           ) : null}
@@ -576,7 +592,7 @@ export function PassportExperience() {
           <motion.button
             animate={{ opacity: 1 }}
             aria-label="Close your passport"
-            className="fixed inset-0 z-[5] cursor-default bg-[#efebe4]/75 backdrop-blur-md"
+            className="fixed inset-0 z-[5] cursor-default bg-[#efebe1]/75 backdrop-blur-md"
             exit={{ opacity: 0 }}
             initial={{ opacity: 0 }}
             key="backdrop"
@@ -588,16 +604,16 @@ export function PassportExperience() {
         ) : null}
       </AnimatePresence>
       {viewing ? (
-        <div className="pointer-events-none fixed inset-0 z-20 mx-auto flex max-w-[520px] flex-col justify-between px-5 pt-5 pb-9">
+        <div className="pointer-events-none fixed inset-0 z-20 mx-auto flex max-w-[460px] flex-col justify-between px-5 pt-5 pb-9">
           <motion.div
             {...enter}
             className="pointer-events-auto flex items-start justify-between gap-4"
           >
             <div>
-              <h2 className="font-light text-[22px] leading-tight">
+              <h2 className="font-light text-[18px] leading-tight">
                 Your passport
               </h2>
-              <p className="mt-2 font-mono text-[#8d877d] text-[11px] uppercase tracking-[0.14em]">
+              <p className="mt-1.5 font-mono text-[#7d877f] text-[10px] uppercase tracking-[0.14em]">
                 {stampCount === 0
                   ? "No stamps yet"
                   : `${stampCount} of ${QUESTIONS.length} stamps`}
@@ -605,11 +621,11 @@ export function PassportExperience() {
             </div>
             <button
               aria-label="Close your passport"
-              className="grid size-9 cursor-pointer place-items-center rounded-full border border-[#d6d0c6] bg-[#efebe4] text-[#4a463f] outline-none transition-[color,transform] duration-150 hover:text-[#1f1d1a] focus-visible:ring-2 focus-visible:ring-[#1c2640] active:scale-[0.95]"
+              className="grid size-8 cursor-pointer place-items-center rounded-full border border-[#d6d2c4] bg-[#efebe1] text-[#3f4a42] outline-none transition-[color,transform] duration-150 hover:text-[#242f28] focus-visible:ring-2 focus-visible:ring-[#242f28] active:scale-[0.95]"
               onClick={closePassport}
               type="button"
             >
-              <XIcon size={15} />
+              <XIcon size={13} />
             </button>
           </motion.div>
           <div className="pointer-events-auto flex justify-center">

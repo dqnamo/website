@@ -1,6 +1,12 @@
 // Everything printed on the passport is drawn here, on 2D canvases that the scene turns into
 // textures: the cloth cover and its foil, the two pages you see when it's open, and the stamps.
 
+import {
+  G_WIDTH,
+  WORDMARK_HEIGHT,
+  WORDMARK_PATH,
+  WORDMARK_WIDTH,
+} from "./goodspeed-logo";
 import type { Question, StampIcon } from "./questions";
 
 // The pages and cover share one shape, 88 × 125 mm like a real passport.
@@ -8,7 +14,9 @@ export const PAGE_ASPECT = 88 / 125;
 const TEX_W = 1024;
 const TEX_H = Math.round(TEX_W / PAGE_ASPECT);
 
-export const NAVY = "#1c2640";
+// Goodspeed's forest green.
+export const COVER_COLOR = "#425a4a";
+const INK = "#242f28";
 // The emblem's centre on the cover, in texture coordinates (y counts up from the bottom).
 export const EMBLEM_UV: [number, number] = [0.5, 1 - 620 / TEX_H];
 export const COVER_ASPECT = TEX_H / TEX_W;
@@ -16,21 +24,18 @@ const PAPER = "#d9e6dd";
 const PAPER_INK = "#2d4a3e";
 const FOIL = "#f1eee6";
 
-export type Fonts = { sans: string; mono: string; wordmark: string };
+export type Fonts = { sans: string; mono: string };
 
-// The site's fonts come from next/font, which names them on <html> as CSS variables.
-function cssFont(variable: string, fallback: string) {
-  const value = getComputedStyle(document.documentElement)
-    .getPropertyValue(variable)
-    .trim();
+// The fonts come from next/font, as CSS variables on the passport's page.
+function cssFont(source: Element, variable: string, fallback: string) {
+  const value = getComputedStyle(source).getPropertyValue(variable).trim();
   return value || fallback;
 }
 
-export async function loadFonts(): Promise<Fonts> {
+export async function loadFonts(source: Element): Promise<Fonts> {
   const fonts = {
-    sans: cssFont("--font-inter", "sans-serif"),
-    mono: cssFont("--font-jetbrains-mono", "monospace"),
-    wordmark: cssFont("--font-pirata-one", "serif"),
+    sans: cssFont(source, "--font-sans", "sans-serif"),
+    mono: cssFont(source, "--font-mono", "monospace"),
   };
   // Canvas text won't wait for a web font, so load every face we draw with first. Only the
   // first family in each stack: next/font's fallback face points at a local Arial, and where
@@ -42,12 +47,11 @@ export async function loadFonts(): Promise<Fonts> {
     `400 32px ${primary(fonts.mono)}`,
     `500 32px ${primary(fonts.mono)}`,
     `700 32px ${primary(fonts.mono)}`,
-    `400 100px ${primary(fonts.wordmark)}`,
   ];
   await Promise.race([
     Promise.all(
       faces.map((font) =>
-        document.fonts.load(font, "PASSPORT dqnamo 0123").catch(() => []),
+        document.fonts.load(font, "PASSPORT goodspeed 0123").catch(() => []),
       ),
     ),
     // Never hold the passport back for long over a font.
@@ -173,6 +177,30 @@ function arcText(
   ctx.restore();
 }
 
+const wordmark = () => new Path2D(WORDMARK_PATH);
+
+// The goodspeed wordmark (or just its "g") at a given height, centred on (cx, cy).
+function drawWordmark(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  height: number,
+  only: "wordmark" | "g" = "wordmark",
+) {
+  const width = only === "g" ? G_WIDTH : WORDMARK_WIDTH;
+  const scale = height / WORDMARK_HEIGHT;
+  ctx.save();
+  ctx.translate(cx - (width * scale) / 2, cy - height / 2);
+  ctx.scale(scale, scale);
+  if (only === "g") {
+    ctx.beginPath();
+    ctx.rect(0, 0, G_WIDTH, WORDMARK_HEIGHT);
+    ctx.clip();
+  }
+  ctx.fill(wordmark());
+  ctx.restore();
+}
+
 function roundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -289,7 +317,7 @@ function coverFoil(ctx: CanvasRenderingContext2D, fonts: Fonts, ink: string) {
   ctx.fillRect(margin, 232, w - margin * 2, 3);
   ctx.font = `400 30px ${fonts.mono}`;
   ctx.textBaseline = "middle";
-  spacedText(ctx, "[DESIGN ENGINEERING]", margin + 4, 170, 2.5);
+  spacedText(ctx, "[DESIGN & DEVELOPMENT]", margin + 4, 170, 2.5);
   spacedText(ctx, "VOL. 01", w - margin - 4, 170, 2.5, "right");
 
   // The emblem: a dial, and a curve with its handles out, as a drawing tool would show it.
@@ -315,38 +343,13 @@ function coverFoil(ctx: CanvasRenderingContext2D, fonts: Fonts, ink: string) {
     ctx.lineTo(cx + Math.cos(a) * (R - 6), cy + Math.sin(a) * (R - 6));
     ctx.stroke();
   }
-  const s = R * 0.92;
-  const p0 = [cx - 0.6 * s, cy + 0.42 * s];
-  const p1 = [cx + 0.08 * s, cy + 0.42 * s];
-  const p2 = [cx - 0.08 * s, cy - 0.42 * s];
-  const p3 = [cx + 0.6 * s, cy - 0.42 * s];
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(p0[0], p0[1]);
-  ctx.lineTo(p1[0], p1[1]);
-  ctx.moveTo(p3[0], p3[1]);
-  ctx.lineTo(p2[0], p2[1]);
-  ctx.stroke();
-  ctx.lineWidth = 10;
-  ctx.beginPath();
-  ctx.moveTo(p0[0], p0[1]);
-  ctx.bezierCurveTo(p1[0], p1[1], p2[0], p2[1], p3[0], p3[1]);
-  ctx.stroke();
-  for (const [x, y] of [p1, p2]) {
-    ctx.beginPath();
-    ctx.arc(x, y, 11, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  for (const [x, y] of [p0, p3]) {
-    ctx.fillRect(x - 13, y - 13, 26, 26);
-  }
+  // Goodspeed's "g" in the middle of the dial, like a seal.
+  drawWordmark(ctx, cx, cy + 6, R * 1.12, "g");
 
   ctx.font = `300 78px ${fonts.sans}`;
   spacedText(ctx, "PASSPORT", cx, 958, 16, "center");
 
-  ctx.font = `400 176px ${fonts.wordmark}`;
-  ctx.textAlign = "center";
-  ctx.fillText("dqnamo", cx, 1236);
+  drawWordmark(ctx, cx, 1212, 116);
 
   // The chip symbol at the foot, like an e-passport's.
   const chipY = 1356;
@@ -484,7 +487,7 @@ function shadeGrain(
 
 export function drawCover(fonts: Fonts) {
   const color = makeCanvas(TEX_W, TEX_H);
-  color.ctx.fillStyle = NAVY;
+  color.ctx.fillStyle = COVER_COLOR;
   color.ctx.fillRect(0, 0, TEX_W, TEX_H);
   shadeGrain(color.ctx, TEX_W, TEX_H, 11);
   coverFoil(color.ctx, fonts, FOIL);
@@ -518,7 +521,7 @@ export function drawCover(fonts: Fonts) {
 export function drawCloth() {
   const size = GRAIN_SIZE;
   const color = makeCanvas(size, size);
-  color.ctx.fillStyle = NAVY;
+  color.ctx.fillStyle = COVER_COLOR;
   color.ctx.fillRect(0, 0, size, size);
   const grain = leatherGrain();
   const image = color.ctx.getImageData(0, 0, size, size);
@@ -552,7 +555,7 @@ export function drawDataPage(fonts: Fonts, issued: string) {
   ctx.textBaseline = "middle";
   ctx.font = `500 28px ${fonts.mono}`;
   spacedText(ctx, "PASSPORT", margin, 120, 4);
-  spacedText(ctx, "P · DQN", TEX_W - margin, 120, 4, "right");
+  spacedText(ctx, "P · GSS", TEX_W - margin, 120, 4, "right");
   ctx.fillRect(margin, 156, TEX_W - margin * 2, 2);
 
   // The photo, a blank silhouette.
@@ -581,7 +584,7 @@ export function drawDataPage(fonts: Fonts, issued: string) {
     ["Given names", "CURIOUS"],
     ["Nationality", "THE INTERNET"],
     ["Date of issue", issued],
-    ["Authority", "DQNAMO.COM"],
+    ["Authority", "GOODSPEED.STUDIO"],
   ];
   const fx = photo.x + photo.w + 40;
   fields.forEach(([label, value], index) => {
@@ -595,7 +598,7 @@ export function drawDataPage(fonts: Fonts, issued: string) {
   });
 
   // A signature, roughly.
-  ctx.strokeStyle = "#22324f";
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 4;
   ctx.lineCap = "round";
   ctx.beginPath();
@@ -625,8 +628,8 @@ export function drawDataPage(fonts: Fonts, issued: string) {
   ctx.font = `500 34px ${fonts.mono}`;
   ctx.textBaseline = "middle";
   const mrz = [
-    "P<DQNVISITOR<<CURIOUS<<<<<<<<<<<<<<<<<<<<<<<",
-    `0012026<<4DQN${issued.slice(-2)}12110<<<<<<<<<<<<<<<<<<<<<6`,
+    "P<GSSVISITOR<<CURIOUS<<<<<<<<<<<<<<<<<<<<<<<",
+    `0012026<<4GSS${issued.slice(-2)}12110<<<<<<<<<<<<<<<<<<<<<6`,
   ];
   mrz.forEach((line, index) => {
     const chars = [...line].slice(0, 44);
@@ -643,11 +646,10 @@ export function drawDataPage(fonts: Fonts, issued: string) {
 export function drawVisaPage(fonts: Fonts) {
   const { canvas, ctx } = makeCanvas(TEX_W, TEX_H);
   securityPaper(ctx, TEX_W, TEX_H, 7);
-  ctx.fillStyle = "rgb(34 50 79 / 0.85)";
+  ctx.fillStyle = INK;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = `400 68px ${fonts.wordmark}`;
-  ctx.fillText("dqnamo", TEX_W / 2, 104);
+  drawWordmark(ctx, TEX_W / 2, 104, 44);
   ctx.fillStyle = "rgb(45 74 62 / 0.55)";
   ctx.font = `400 20px ${fonts.mono}`;
   spacedText(ctx, "VISAS · STAMPS", TEX_W / 2, 160, 4, "center");
