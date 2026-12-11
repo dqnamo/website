@@ -18,6 +18,7 @@ import {
   EMBLEM_UV,
   loadFonts,
   PAGE_ASPECT,
+  PAPER,
   stampDate,
 } from "./textures";
 
@@ -35,13 +36,12 @@ const BACK_Z = -BOOK_T / 2;
 const PAGES_Z = BACK_Z + COVER_T;
 const PAGE_TOP = PAGES_Z + PAGES_T;
 const HINGE_Z = PAGE_TOP + 0.001;
-// The pages sit a little in from the spine, and only just inside the other three edges, so their
-// edges show between the covers when the book turns.
-const GUTTER = 0.01;
-const PAGE_W = W - GUTTER - 0.002;
-const PAGE_H = H - 0.008;
-const PAGE_CORNER = CORNER - 0.004;
-const PAGE_X = -W / 2 + GUTTER + PAGE_W / 2;
+// The pages are the covers' size, so the open page reaches right to the edge with no rim of
+// cover around it, and the closed book shows its page edges between the covers.
+const PAGE_W = W;
+const PAGE_H = H;
+const PAGE_CORNER = CORNER;
+const PAGE_X = 0;
 
 // Fully open, the cover rests just short of flat, as a real one does.
 const OPEN_ANGLE = Math.PI * 0.975;
@@ -107,6 +107,8 @@ function slab(
     front: THREE.Material;
     back: THREE.Material;
     edge: THREE.Material;
+    /** The rounded edge around the back face, if it shouldn't match the rest of the edge. */
+    backBevel?: THREE.Material;
   },
   bevel = 0,
 ) {
@@ -151,18 +153,61 @@ function slab(
     else if (i < lids.start + lids.count) uv.setXY(i, u, v);
     else uv.setXY(i, (px + py) * 6, position.getZ(i) / depth);
   }
+  // Sort the edge's triangles so the bevel around the back face comes last, as its own group.
+  const backBevel = bevel > 0 ? sortBackBevelLast(geometry, sides, bevel) : 0;
   geometry.clearGroups();
   geometry.addGroup(lids.start + half, half, 0);
   geometry.addGroup(lids.start, half, 1);
-  geometry.addGroup(sides.start, sides.count, 2);
+  geometry.addGroup(sides.start, sides.count - backBevel, 2);
+  if (backBevel) {
+    geometry.addGroup(sides.start + sides.count - backBevel, backBevel, 3);
+  }
 
   const mesh = new THREE.Mesh(geometry, [
     materials.front,
     materials.back,
     materials.edge,
+    materials.backBevel ?? materials.edge,
   ]);
   mesh.castShadow = true;
   return mesh;
+}
+
+// Reorders the edge's triangles (the geometry isn't indexed, so each run of three vertices is a
+// triangle) so the ones in the bevel around the back face come last. Returns how many vertices
+// those are.
+function sortBackBevelLast(
+  geometry: THREE.BufferGeometry,
+  sides: { start: number; count: number },
+  bevel: number,
+) {
+  const position = geometry.getAttribute("position");
+  const rest: number[] = [];
+  const back: number[] = [];
+  for (let t = sides.start; t < sides.start + sides.count; t += 3) {
+    const z =
+      (position.getZ(t) + position.getZ(t + 1) + position.getZ(t + 2)) / 3;
+    (z < bevel ? back : rest).push(t);
+  }
+  const order = [...rest, ...back];
+  for (const name of ["position", "normal", "uv"]) {
+    const attribute = geometry.getAttribute(name) as THREE.BufferAttribute;
+    const size = attribute.itemSize;
+    const array = attribute.array as Float32Array;
+    const copy = array.slice(
+      sides.start * size,
+      (sides.start + sides.count) * size,
+    );
+    order.forEach((t, n) => {
+      const from = (t - sides.start) * size;
+      array.set(
+        copy.subarray(from, from + size * 3),
+        (sides.start + n * 3) * size,
+      );
+    });
+    attribute.needsUpdate = true;
+  }
+  return back.length * 3;
 }
 
 // Ink that soaks in: the stamp's alpha, revealed from its middle outwards through some noise.
@@ -432,6 +477,12 @@ export async function createPassportScene(
     map: texture(drawDataPage(fonts, issued), true),
     roughness: 0.92,
   });
+  // The page is pasted right over the inside of the cover, edge to edge, so the rounded edge
+  // around it is paper too, and no rim of cover shows round the open page.
+  const paperEdgeMaterial = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(PAPER),
+    roughness: 0.92,
+  });
   const visaMaterial = new THREE.MeshStandardMaterial({
     map: texture(drawVisaPage(fonts), true),
     roughness: 0.92,
@@ -474,7 +525,12 @@ export async function createPassportScene(
     H,
     CORNER,
     COVER_T,
-    { back: dataMaterial, edge: edgeMaterial, front: coverMaterial },
+    {
+      back: dataMaterial,
+      backBevel: paperEdgeMaterial,
+      edge: edgeMaterial,
+      front: coverMaterial,
+    },
     COVER_BEVEL,
   );
   frontCover.position.x = W / 2;

@@ -399,7 +399,7 @@ export function PassportExperience({ className }: { className?: string }) {
                   viewing ? "Close your passport" : "Open your passport"
                 }
                 className={cn(
-                  "pointer-events-auto cursor-pointer rounded-[6%] outline-none focus-visible:ring-2 focus-visible:ring-[#242f28] focus-visible:ring-offset-4 focus-visible:ring-offset-[#efebe1]",
+                  "pointer-events-auto cursor-pointer rounded-[6%] outline-none focus-visible:ring-2 focus-visible:ring-[#242f28] focus-visible:ring-offset-8 focus-visible:ring-offset-transparent",
                   ANCHOR_CLASS,
                   viewing && SPREAD_ANCHOR_CLASS,
                 )}

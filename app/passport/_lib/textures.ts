@@ -19,7 +19,7 @@ const INK = "#242f28";
 // The emblem's centre on the cover, in texture coordinates (y counts up from the bottom).
 export const EMBLEM_UV: [number, number] = [0.5, 1 - 684 / TEX_H];
 export const COVER_ASPECT = TEX_H / TEX_W;
-const PAPER = "#d9e6dd";
+export const PAPER = "#d9e6dd";
 const PAPER_INK = "#2d4a3e";
 const FOIL = "#f1eee6";
 
