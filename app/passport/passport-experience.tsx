@@ -35,22 +35,25 @@ const STEP_ICONS: Record<StampIcon, Icon> = {
 };
 
 // Where the passport sits in each phase. Inside this frame, the anchor takes the passport's own
-// shape at the largest size that fits, and the scene springs the book into the anchor.
+// shape at the largest size that fits, and the scene springs the book into the anchor. Open, it
+// sits centred with both pages in view; on wider screens it steps out of the column for room.
 const FRAME_CLASS: Record<Phase, string> = {
   cover: "absolute inset-x-14 top-[9%] bottom-[24%]",
   question: "absolute right-5 bottom-[16px] h-[76px] w-[54px]",
-  stamp: "absolute inset-x-10 top-[68px] bottom-[96px]",
-  done: "absolute inset-x-10 top-[80px] bottom-[96px]",
+  stamp:
+    "absolute inset-x-4 top-[68px] bottom-[96px] md:fixed md:inset-x-[12%] md:top-[176px] md:bottom-[100px]",
+  done: "absolute inset-x-4 top-[80px] bottom-[96px] md:fixed md:inset-x-[12%] md:top-[176px] md:bottom-[100px]",
 };
 
-// Opened to look at, over everything. On wider screens the anchor goes landscape, so the scene
-// frames both pages.
+// Opened to look at, over everything.
 const VIEW_FRAME_CLASS =
-  "fixed inset-x-10 top-[92px] bottom-[96px] md:inset-x-[14%] md:top-[108px] md:bottom-[112px]";
+  "fixed inset-x-4 top-[92px] bottom-[96px] md:inset-x-[12%] md:top-[108px] md:bottom-[112px]";
 
-const ANCHOR_CLASS = "aspect-[88/125] w-[min(100cqw,calc(100cqh*0.704))]";
+// The closed book's shape, and the open passport's: two pages side by side. A landscape anchor
+// tells the scene to frame both pages.
+const BOOK_ANCHOR_CLASS = "aspect-[88/125] w-[min(100cqw,calc(100cqh*0.704))]";
 const SPREAD_ANCHOR_CLASS =
-  "md:aspect-[176/125] md:w-[min(100cqw,calc(100cqh*1.408))]";
+  "aspect-[176/125] w-[min(100cqw,calc(100cqh*1.408))]";
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -218,6 +221,8 @@ export function PassportExperience({ className }: { className?: string }) {
   const stampCount = results.filter(Boolean).length;
   // You can pick the passport up on the cover and while answering, not mid-stamp.
   const canView = ready && (phase === "cover" || phase === "question");
+  const isOpen = viewing || phase === "stamp" || phase === "done";
+  const anchorClass = isOpen ? SPREAD_ANCHOR_CLASS : BOOK_ANCHOR_CLASS;
 
   // The anchor changes element between phases, so hand each new one to the scene.
   const setAnchor = useCallback((element: HTMLElement | null) => {
@@ -400,8 +405,7 @@ export function PassportExperience({ className }: { className?: string }) {
                 }
                 className={cn(
                   "pointer-events-auto cursor-pointer rounded-[6%] outline-none focus-visible:ring-2 focus-visible:ring-[#242f28] focus-visible:ring-offset-8 focus-visible:ring-offset-transparent",
-                  ANCHOR_CLASS,
-                  viewing && SPREAD_ANCHOR_CLASS,
+                  anchorClass,
                 )}
                 onClick={viewing ? closePassport : openPassport}
                 onPointerEnter={(event) => {
@@ -412,11 +416,7 @@ export function PassportExperience({ className }: { className?: string }) {
                 type="button"
               />
             ) : (
-              <div
-                aria-hidden="true"
-                className={ANCHOR_CLASS}
-                ref={setAnchor}
-              />
+              <div aria-hidden="true" className={anchorClass} ref={setAnchor} />
             )}
           </div>
 

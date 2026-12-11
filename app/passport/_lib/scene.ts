@@ -11,7 +11,6 @@ import {
   COVER_COLOR,
   drawCloth,
   drawCover,
-  drawDataPage,
   drawPageEdges,
   drawStamp,
   drawVisaPage,
@@ -46,13 +45,14 @@ const PAGE_X = 0;
 // Fully open, the cover rests just short of flat, as a real one does.
 const OPEN_ANGLE = Math.PI * 0.975;
 
-// Where each question's stamp lands on the page, as fractions of the page, with a tilt.
-const STAMP_SLOTS: Array<[number, number, number]> = [
-  [0.3, 0.72, -0.14],
-  [0.71, 0.68, 0.16],
-  [0.31, 0.43, 0.07],
-  [0.7, 0.4, -0.11],
-  [0.5, 0.15, 0.04],
+// Where each question's stamp lands, on the left or right page, as fractions of that page, with
+// a tilt. They take turns between the two pages.
+const STAMP_SLOTS: Array<["left" | "right", number, number, number]> = [
+  ["left", 0.34, 0.71, -0.13],
+  ["right", 0.64, 0.7, 0.15],
+  ["left", 0.62, 0.44, 0.08],
+  ["right", 0.36, 0.42, -0.1],
+  ["left", 0.4, 0.17, 0.05],
 ];
 const STAMP_SIZE = 0.4;
 
@@ -358,6 +358,9 @@ type LiveStamp = {
   uniforms: ReturnType<typeof inkMaterial>["uniforms"];
   born: number;
   landed: boolean;
+  /** Where it rests on its page, and which way is up off the page. */
+  restZ: number;
+  up: number;
 };
 
 export async function createPassportScene(
@@ -473,8 +476,9 @@ export async function createPassportScene(
     color: new THREE.Color(COVER_COLOR).multiplyScalar(0.8),
     roughness: 0.75,
   });
-  const dataMaterial = new THREE.MeshStandardMaterial({
-    map: texture(drawDataPage(fonts, issued), true),
+  // The inside of the front cover is the left-hand page.
+  const leftPageMaterial = new THREE.MeshStandardMaterial({
+    map: texture(drawVisaPage(fonts, "02", 5), true),
     roughness: 0.92,
   });
   // The page is pasted right over the inside of the cover, edge to edge, so the rounded edge
@@ -484,7 +488,7 @@ export async function createPassportScene(
     roughness: 0.92,
   });
   const visaMaterial = new THREE.MeshStandardMaterial({
-    map: texture(drawVisaPage(fonts), true),
+    map: texture(drawVisaPage(fonts, "03", 7), true),
     roughness: 0.92,
   });
   const pageEdgeMaterial = new THREE.MeshStandardMaterial({
@@ -526,7 +530,7 @@ export async function createPassportScene(
     CORNER,
     COVER_T,
     {
-      back: dataMaterial,
+      back: leftPageMaterial,
       backBevel: paperEdgeMaterial,
       edge: edgeMaterial,
       front: coverMaterial,
@@ -634,16 +638,35 @@ export async function createPassportScene(
     }
     const { material, uniforms } = inkMaterial(map, question.stamp.ink);
     const mesh = new THREE.Mesh(stampGeometry, material);
-    const [u, v, tilt] = STAMP_SLOTS[index % STAMP_SLOTS.length];
-    mesh.position.set(
-      PAGE_X + (u - 0.5) * PAGE_W,
-      (v - 0.5) * PAGE_H,
-      PAGE_TOP + 0.0004,
-    );
-    mesh.rotation.z = tilt + (Math.random() - 0.5) * 0.08;
+    const [page, u, v, tilt] = STAMP_SLOTS[index % STAMP_SLOTS.length];
+    const turn = tilt + (Math.random() - 0.5) * 0.08;
     mesh.renderOrder = 2 + index;
-    book.add(mesh);
-    stamps.set(index, { born: now, landed: false, material, mesh, uniforms });
+    let up = 1;
+    if (page === "right") {
+      mesh.position.set(
+        PAGE_X + (u - 0.5) * PAGE_W,
+        (v - 0.5) * PAGE_H,
+        PAGE_TOP + 0.0004,
+      );
+      mesh.rotation.z = turn;
+      book.add(mesh);
+    } else {
+      // The left page is the inside of the front cover, which faces backwards in the cover's own
+      // space (and is mirrored, so it reads the right way once the cover swings open).
+      up = -1;
+      mesh.position.set((0.5 - u) * W, (v - 0.5) * H, -0.0004);
+      mesh.rotation.set(0, Math.PI, turn);
+      frontCover.add(mesh);
+    }
+    stamps.set(index, {
+      born: now,
+      landed: false,
+      material,
+      mesh,
+      restZ: mesh.position.z,
+      uniforms,
+      up,
+    });
   };
 
   const FALL = 0.24;
@@ -658,13 +681,13 @@ export async function createPassportScene(
         const k = t / FALL;
         const eased = k * k * k;
         mesh.scale.setScalar(THREE.MathUtils.lerp(1.9, 1, eased));
-        mesh.position.z = PAGE_TOP + 0.0004 + (1 - eased) * 0.32;
+        mesh.position.z = stamp.restZ + stamp.up * (1 - eased) * 0.32;
         material.opacity = 0.15 + 0.55 * k;
         uniforms.uReveal.value = 0;
       } else {
         if (!stamp.landed) {
           stamp.landed = true;
-          mesh.position.z = PAGE_TOP + 0.0004;
+          mesh.position.z = stamp.restZ;
           pose.press.velocity += 5.5;
           pose.rx.velocity += (Math.random() - 0.5) * 0.6;
           thump(audio);
@@ -817,7 +840,7 @@ export async function createPassportScene(
     },
     clearStamps() {
       for (const stamp of stamps.values()) {
-        book.remove(stamp.mesh);
+        stamp.mesh.removeFromParent();
         stamp.material.dispose();
       }
       stamps.clear();

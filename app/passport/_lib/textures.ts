@@ -20,7 +20,6 @@ const INK = "#242f28";
 export const EMBLEM_UV: [number, number] = [0.5, 1 - 684 / TEX_H];
 export const COVER_ASPECT = TEX_H / TEX_W;
 export const PAPER = "#d9e6dd";
-const PAPER_INK = "#2d4a3e";
 const FOIL = "#f1eee6";
 
 export type Fonts = { sans: string; mono: string };
@@ -554,107 +553,10 @@ export function drawCloth() {
 
 // ── Pages ────────────────────────────────────────────────────────────────────────────────────
 
-// The inside of the front cover: the holder's details, filled in for whoever's visiting.
-export function drawDataPage(fonts: Fonts, issued: string) {
+// A page for stamps. Both pages of the open passport are one of these.
+export function drawVisaPage(fonts: Fonts, pageNumber: string, seed: number) {
   const { canvas, ctx } = makeCanvas(TEX_W, TEX_H);
-  securityPaper(ctx, TEX_W, TEX_H, 3);
-  const margin = 76;
-
-  ctx.fillStyle = PAPER_INK;
-  ctx.textBaseline = "middle";
-  ctx.font = `500 28px ${fonts.mono}`;
-  spacedText(ctx, "PASSPORT", margin, 120, 4);
-  spacedText(ctx, "P · GSS", TEX_W - margin, 120, 4, "right");
-  ctx.fillRect(margin, 156, TEX_W - margin * 2, 2);
-
-  // The photo, a blank silhouette.
-  const photo = { x: margin, y: 200, w: 300, h: 380 };
-  ctx.fillStyle = "rgb(46 104 82 / 0.12)";
-  roundedRect(ctx, photo.x, photo.y, photo.w, photo.h, 10);
-  ctx.fill();
-  ctx.fillStyle = "rgb(46 104 82 / 0.22)";
-  ctx.beginPath();
-  ctx.arc(photo.x + photo.w / 2, photo.y + 150, 66, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(
-    photo.x + photo.w / 2,
-    photo.y + photo.h + 10,
-    128,
-    150,
-    0,
-    Math.PI,
-    0,
-  );
-  ctx.fill();
-
-  const fields: Array<[string, string]> = [
-    ["Surname", "VISITOR"],
-    ["Given names", "CURIOUS"],
-    ["Nationality", "THE INTERNET"],
-    ["Date of issue", issued],
-    ["Authority", "GOODSPEED.STUDIO"],
-  ];
-  const fx = photo.x + photo.w + 40;
-  fields.forEach(([label, value], index) => {
-    const y = photo.y + 18 + index * 76;
-    ctx.fillStyle = "rgb(45 74 62 / 0.62)";
-    ctx.font = `400 19px ${fonts.mono}`;
-    spacedText(ctx, label.toUpperCase(), fx, y, 2);
-    ctx.fillStyle = PAPER_INK;
-    ctx.font = `500 31px ${fonts.mono}`;
-    spacedText(ctx, value, fx, y + 34, 1.5);
-  });
-
-  // A signature, roughly.
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 4;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(margin + 20, 690);
-  ctx.bezierCurveTo(margin + 60, 610, margin + 90, 720, margin + 130, 660);
-  ctx.bezierCurveTo(margin + 160, 620, margin + 170, 700, margin + 210, 668);
-  ctx.bezierCurveTo(margin + 250, 640, margin + 270, 690, margin + 330, 655);
-  ctx.stroke();
-  ctx.fillStyle = "rgb(45 74 62 / 0.4)";
-  ctx.fillRect(margin, 712, 420, 2);
-  ctx.fillStyle = "rgb(45 74 62 / 0.62)";
-  ctx.font = `400 19px ${fonts.mono}`;
-  spacedText(ctx, "HOLDER'S SIGNATURE", margin, 742, 2);
-
-  ctx.fillStyle = "rgb(45 74 62 / 0.75)";
-  ctx.font = `300 30px ${fonts.sans}`;
-  ctx.textBaseline = "top";
-  const lines = ["Collect a stamp for every", "question you get right."];
-  lines.forEach((line, index) => {
-    ctx.fillText(line, margin, 860 + index * 44);
-  });
-
-  // The machine-readable zone along the foot.
-  ctx.fillStyle = "rgb(255 255 255 / 0.32)";
-  ctx.fillRect(0, TEX_H - 250, TEX_W, 250);
-  ctx.fillStyle = "#1f2b25";
-  ctx.font = `500 34px ${fonts.mono}`;
-  ctx.textBaseline = "middle";
-  const mrz = [
-    "P<GSSVISITOR<<CURIOUS<<<<<<<<<<<<<<<<<<<<<<<",
-    `0012026<<4GSS${issued.slice(-2)}12110<<<<<<<<<<<<<<<<<<<<<6`,
-  ];
-  mrz.forEach((line, index) => {
-    const chars = [...line].slice(0, 44);
-    const step = (TEX_W - margin * 2) / chars.length;
-    chars.forEach((char, c) => {
-      ctx.textAlign = "center";
-      ctx.fillText(char, margin + step * (c + 0.5), TEX_H - 170 + index * 72);
-    });
-  });
-  return canvas;
-}
-
-// The page the stamps land on.
-export function drawVisaPage(fonts: Fonts) {
-  const { canvas, ctx } = makeCanvas(TEX_W, TEX_H);
-  securityPaper(ctx, TEX_W, TEX_H, 7);
+  securityPaper(ctx, TEX_W, TEX_H, seed);
   ctx.fillStyle = INK;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -662,7 +564,7 @@ export function drawVisaPage(fonts: Fonts) {
   ctx.fillStyle = "rgb(45 74 62 / 0.55)";
   ctx.font = `400 20px ${fonts.mono}`;
   spacedText(ctx, "VISAS · STAMPS", TEX_W / 2, 160, 4, "center");
-  spacedText(ctx, "03", TEX_W / 2, TEX_H - 64, 4, "center");
+  spacedText(ctx, pageNumber, TEX_W / 2, TEX_H - 64, 4, "center");
   return canvas;
 }
 
