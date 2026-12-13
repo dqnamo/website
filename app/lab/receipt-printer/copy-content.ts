@@ -1,12 +1,21 @@
 export const usageSource = `"use client";
 
 import { HouseIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ReceiptPrinter,
   type ReceiptPrinterStage,
 } from "@/components/ReceiptPrinter";
 import { TactileButton } from "@/components/TactileButton";
+
+const order = {
+  number: "ORD-2048",
+  plan: "Pro plan",
+  total: "£230.40",
+};
+
+// Replace with your payment provider, e.g. stripe.confirmPayment().
+async function confirmPayment() {}
 
 function Logo() {
   return (
@@ -19,10 +28,28 @@ function Logo() {
 }
 
 export function CheckoutStatus() {
-  const [stage] = useState<ReceiptPrinterStage>("processing");
+  const [stage, setStage] = useState<ReceiptPrinterStage>("processing");
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    // 1. Payment clears: start printing.
+    confirmPayment().then(() => {
+      if (!isCancelled) setStage("printing");
+    });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
 
   return (
-    <ReceiptPrinter.Root stage={stage}>
+    <ReceiptPrinter.Root
+      // 2. The receipt has fully left the printer: show the done state.
+      onPrinted={() => setStage("complete")}
+      sound={false}
+      stage={stage}
+    >
       <ReceiptPrinter.Machine>
         <ReceiptPrinter.Header>
           <Logo />
@@ -36,11 +63,8 @@ export function CheckoutStatus() {
           {/* Any React DOM can go on the screen. */}
           <div className="space-y-4">
             <div className="flex justify-between">
-              <div>
-                <p>Pro plan</p>
-                <p>Annual subscription</p>
-              </div>
-              <strong>£230.40</strong>
+              <p>{order.plan}</p>
+              <strong>{order.total}</strong>
             </div>
             <ReceiptPrinter.Status />
           </div>
@@ -48,17 +72,17 @@ export function CheckoutStatus() {
       </ReceiptPrinter.Machine>
 
       <ReceiptPrinter.Output>
+        {/* Longer receipts take longer to print and are never cut off. */}
         <ReceiptPrinter.Paper>
-          {/* Any React DOM can be printed. */}
           <h2>Receipt</h2>
           <hr />
           <dl>
             <div>
               <dt>Total paid</dt>
-              <dd>£230.40</dd>
+              <dd>{order.total}</dd>
             </div>
           </dl>
-          <p>Thanks for your order.</p>
+          <ReceiptPrinter.Barcode value={order.number} />
         </ReceiptPrinter.Paper>
       </ReceiptPrinter.Output>
     </ReceiptPrinter.Root>

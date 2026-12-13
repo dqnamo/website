@@ -1,7 +1,12 @@
 "use client";
 
-import { ArrowClockwiseIcon, HouseIcon } from "@phosphor-icons/react/dist/ssr";
-import { type MouseEvent, useEffect, useState } from "react";
+import {
+  ArrowClockwiseIcon,
+  HouseIcon,
+  SpeakerHighIcon,
+  SpeakerSlashIcon,
+} from "@phosphor-icons/react/dist/ssr";
+import { useEffect, useState } from "react";
 import {
   ReceiptPrinter,
   type ReceiptPrinterStage,
@@ -32,47 +37,61 @@ function ShowcaseLogo({ className }: { className?: string }) {
   );
 }
 
+const controlButtonClassName =
+  "flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-grayscale-3 bg-grayscale-1 px-2 font-medium text-grayscale-11 text-xs transition-[background-color,border-color,transform] duration-150 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] hover:border-grayscale-4 hover:bg-grayscale-2 active:scale-[0.97] dark:border-grayscale-4 dark:bg-grayscale-3 dark:hover:border-grayscale-5 dark:hover:bg-grayscale-4";
+
 export function ReceiptPrinterShowcase() {
   const [cycle, setCycle] = useState(0);
-  const [animate, setAnimate] = useState(true);
-
-  function replay(event: MouseEvent<HTMLButtonElement>) {
-    setAnimate(event.detail !== 0);
-    setCycle((currentCycle) => currentCycle + 1);
-  }
+  const [sound, setSound] = useState(false);
 
   return (
     <div className="relative flex min-h-[48rem] w-full items-start justify-center overflow-hidden rounded-[13px] border border-grayscale-3 bg-grayscale-1 px-4 pt-20 small-shadow dark:border-grayscale-4 dark:bg-grayscale-2 dark:shadow-none sm:px-8 sm:pt-16">
-      <button
-        aria-label="Replay receipt printing"
-        className="absolute top-2 right-2 z-30 flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-grayscale-3 bg-grayscale-1 px-2 font-medium text-grayscale-11 text-xs transition-[background-color,border-color,transform] duration-150 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] hover:border-grayscale-4 hover:bg-grayscale-2 active:scale-[0.97] dark:border-grayscale-4 dark:bg-grayscale-3 dark:hover:border-grayscale-5 dark:hover:bg-grayscale-4"
-        onClick={replay}
-        type="button"
-      >
-        <ArrowClockwiseIcon aria-hidden="true" size={15} weight="bold" />
-        Replay
-      </button>
+      <div className="absolute top-2 right-2 z-30 flex gap-1.5">
+        <button
+          aria-label="Printer sound"
+          aria-pressed={sound}
+          className={cn(controlButtonClassName, "w-8 px-0")}
+          onClick={() => setSound((isOn) => !isOn)}
+          type="button"
+        >
+          {sound ? (
+            <SpeakerHighIcon aria-hidden="true" size={15} weight="bold" />
+          ) : (
+            <SpeakerSlashIcon aria-hidden="true" size={15} weight="bold" />
+          )}
+        </button>
+        <button
+          aria-label="Replay receipt printing"
+          className={controlButtonClassName}
+          onClick={() => setCycle((currentCycle) => currentCycle + 1)}
+          type="button"
+        >
+          <ArrowClockwiseIcon aria-hidden="true" size={15} weight="bold" />
+          Replay
+        </button>
+      </div>
 
-      <ReceiptSequence animate={animate} key={cycle} />
+      <ReceiptSequence key={cycle} sound={sound} />
     </div>
   );
 }
 
-function ReceiptSequence({ animate }: { animate: boolean }) {
+function ReceiptSequence({ sound }: { sound: boolean }) {
   const [stage, setStage] = useState<ReceiptPrinterStage>("processing");
 
   useEffect(() => {
-    const printTimer = window.setTimeout(() => setStage("printing"), 1600);
-    const completeTimer = window.setTimeout(() => setStage("complete"), 3600);
+    // Stands in for waiting on the payment provider.
+    const paymentTimer = window.setTimeout(() => setStage("printing"), 1600);
 
-    return () => {
-      window.clearTimeout(printTimer);
-      window.clearTimeout(completeTimer);
-    };
+    return () => window.clearTimeout(paymentTimer);
   }, []);
 
   return (
-    <ReceiptPrinter.Root animate={animate} stage={stage}>
+    <ReceiptPrinter.Root
+      onPrinted={() => setStage("complete")}
+      sound={sound}
+      stage={stage}
+    >
       <ReceiptPrinter.Machine>
         <ReceiptPrinter.Header>
           <ShowcaseLogo className="mt-1 ml-1 text-grayscale-10 opacity-70 drop-shadow-sm" />
@@ -155,7 +174,7 @@ function ReceiptSequence({ animate }: { animate: boolean }) {
           </div>
 
           <div className="mt-5 text-center">
-            <div className="mx-auto h-7 w-32 bg-[repeating-linear-gradient(90deg,currentColor_0_1px,transparent_1px_3px,currentColor_3px_5px,transparent_5px_7px,currentColor_7px_8px,transparent_8px_11px)]" />
+            <ReceiptPrinter.Barcode value={demoOrder.orderNumber} />
             <p className="mt-1 text-[7px] tracking-[0.18em] opacity-50">
               {demoOrder.orderNumber.replaceAll("-", " ")}
             </p>
