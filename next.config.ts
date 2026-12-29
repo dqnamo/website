@@ -5,62 +5,17 @@ import type { NextConfig } from "next";
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 
 const nextConfig: NextConfig = {
+  // Every page is prerendered, so the site builds to plain files in out/ that
+  // Cloudflare serves as Workers static assets (see wrangler.jsonc). Redirects
+  // are in public/_redirects, and /ingest is proxied by worker/index.ts.
+  output: "export",
   turbopack: {
     root: projectRoot,
   },
+  // There's no server to resize images, so they're served as they are.
   images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "api.dicebear.com",
-        pathname: "/10.x/initial-face/svg",
-      },
-      {
-        protocol: "https",
-        hostname: "saintdex.vercel.app",
-        pathname: "/hero.jpeg",
-      },
-    ],
+    unoptimized: true,
   },
-  async redirects() {
-    return [
-      // Essays used to live under /writing; keep old links working.
-      {
-        source: "/writing/:slug",
-        destination: "/essays/:slug",
-        permanent: true,
-      },
-      // The lab used to be called the kitchen.
-      {
-        source: "/kitchen",
-        destination: "/lab",
-        permanent: true,
-      },
-      // Its pages and their images used to live under /experiments.
-      {
-        source: "/experiments/:path*",
-        destination: "/lab/:path*",
-        permanent: true,
-      },
-    ];
-  },
-  async rewrites() {
-    return [
-      {
-        source: "/ingest/static/:path*",
-        destination: "https://us-assets.i.posthog.com/static/:path*",
-      },
-      {
-        source: "/ingest/array/:path*",
-        destination: "https://us-assets.i.posthog.com/array/:path*",
-      },
-      {
-        source: "/ingest/:path*",
-        destination: "https://us.i.posthog.com/:path*",
-      },
-    ];
-  },
-  skipTrailingSlashRedirect: true,
 };
 
 export default nextConfig;

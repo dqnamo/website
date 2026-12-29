@@ -29,7 +29,7 @@ export function StampShowcase() {
             fill
             preload
             sizes="(max-width: 520px) 188px, 220px"
-            src="/lab/stamp/retro-landscape.png"
+            src="/lab/stamp/retro-landscape.webp"
           />
           <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between gap-3 text-white drop-shadow-[0_1px_1px_rgb(0_0_0_/_52%)]">
             <span className="font-mono font-bold text-[8px] uppercase leading-none tracking-[0.12em]">
