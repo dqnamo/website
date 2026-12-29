@@ -784,7 +784,7 @@ export function ExperimentPreview({
             className="object-cover [image-rendering:pixelated]"
             fill
             sizes="68px"
-            src="/lab/stamp/retro-landscape.png"
+            src="/lab/stamp/retro-landscape.webp"
           />
         </Stamp>
       </div>

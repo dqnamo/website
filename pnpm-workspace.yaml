@@ -1,4 +1,8 @@
 allowBuilds:
-  core-js: set this to true or false
+  core-js: false
+  esbuild: true
+  sharp: false
+  unrs-resolver: false
+  workerd: true
 minimumReleaseAgeExclude:
   - cnfast@0.0.8

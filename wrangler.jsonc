@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "personal-website",
+  "account_id": "8141a0b1e106d36cc7e4cc0d3f9f3ff8",
+  "compatibility_date": "2026-12-17",
+  // Only runs for /ingest/* (PostHog). Every other request is served straight
+  // from the static export.
+  "main": "./worker/index.ts",
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/ingest/*"]
+  },
+  "observability": { "enabled": true }
+}

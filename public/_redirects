@@ -1,0 +1,7 @@
+# Essays used to live under /writing; keep old links working.
+/writing/:slug /essays/:slug 308
+# The lab used to be called the kitchen.
+/kitchen /lab 308
+# Its pages and their images used to live under /experiments.
+/experiments /lab 308
+/experiments/* /lab/:splat 308
